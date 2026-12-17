@@ -1,0 +1,1087 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<title>Živá mapa – navigace pro děti</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#24406b">
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;700&display=swap" rel="stylesheet">
+<style>
+  :root { --navy:#24406b; --navy2:#1a2f50; --sun:#ffc94a; --sun2:#e9a91f; --paper:#fffaf0; --ink:#1d2433; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { margin:0; height:100%; overflow:hidden; font-family:'Baloo 2',system-ui,sans-serif; color:var(--ink); }
+  #map { position:absolute; inset:0; background:#bfe3f5; }
+  button { font:inherit; color:inherit; cursor:pointer; }
+  .btn { background:var(--sun); border:3px solid var(--navy2); border-radius:14px; box-shadow:0 4px 0 var(--navy2);
+         padding:8px 14px; font-weight:700; font-size:17px; line-height:1.1; color:var(--ink); }
+  .btn:active { transform:translateY(3px); box-shadow:0 1px 0 var(--navy2); }
+  .btn.alt { background:var(--paper); }
+  .btn.round { width:52px; height:52px; padding:0; font-size:24px; display:grid; place-items:center; }
+  .btn.round canvas { width:38px; height:38px; }
+
+  #top { position:absolute; left:10px; right:10px; top:calc(10px + env(safe-area-inset-top)); max-width:520px; z-index:5; }
+  #searchbar { display:flex; gap:8px; background:var(--navy); border:3px solid var(--navy2); border-radius:18px; padding:8px;
+               box-shadow:0 4px 0 var(--navy2); }
+  #q { flex:1; min-width:0; border:3px solid var(--navy2); border-radius:12px; background:var(--paper); padding:8px 12px;
+       font:inherit; font-size:18px; font-weight:500; outline:none; }
+  #results { margin-top:6px; background:var(--paper); border:3px solid var(--navy2); border-radius:16px; overflow:hidden; display:none; }
+  #results button { display:block; width:100%; text-align:left; background:none; border:0; border-bottom:2px solid #e8dfc8;
+                    padding:9px 14px; font-size:17px; }
+  #results button:last-child { border-bottom:0; }
+  #results small { display:block; color:#6a7285; font-size:14px; line-height:1.1; }
+
+  #side { position:absolute; right:10px; bottom:calc(190px + env(safe-area-inset-bottom)); display:flex; flex-direction:column; gap:10px; z-index:4; }
+
+  #sheet { position:absolute; left:10px; right:10px; bottom:calc(10px + env(safe-area-inset-bottom)); max-width:520px; z-index:6;
+           background:var(--paper); border:3px solid var(--navy2); border-radius:20px; box-shadow:0 5px 0 var(--navy2);
+           padding:12px 14px; display:none; }
+  #sheet h2 { margin:0 0 2px; font-size:22px; line-height:1.15; }
+  #sheet p { margin:2px 0 8px; font-size:16px; line-height:1.25; font-weight:500; color:#444c5e; max-height:30vh; overflow:auto; }
+  #sheet .row { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; }
+  #sheet .big { font-size:26px; font-weight:700; }
+
+  #nav { position:absolute; left:10px; right:10px; top:calc(10px + env(safe-area-inset-top)); max-width:520px; z-index:7; display:none;
+         background:var(--navy); color:#fff; border:3px solid var(--navy2); border-radius:20px; box-shadow:0 5px 0 var(--navy2); padding:10px 14px; }
+  #nav .line1 { display:flex; align-items:center; gap:12px; }
+  #navArrow { width:64px; height:64px; flex:none; background:var(--sun); border-radius:16px; border:3px solid var(--navy2);
+              display:grid; place-items:center; font-size:40px; color:var(--navy2); }
+  #navDist { font-size:30px; font-weight:700; line-height:1; }
+  #navText { font-size:19px; line-height:1.15; font-weight:500; }
+  #navInfo { margin-top:6px; font-size:16px; opacity:.9; display:flex; justify-content:space-between; gap:8px; align-items:center; }
+  #navInfo button { font-size:15px; padding:5px 10px; }
+
+  #garage { position:absolute; inset:0; z-index:10; background:rgba(26,47,80,.65); display:none; place-items:center; padding:16px; }
+  #garage .box { background:var(--paper); border:3px solid var(--navy2); border-radius:22px; padding:16px; max-width:460px; width:100%; }
+  #garage h2 { margin:0 0 10px; }
+  #cars { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; }
+  #cars button { background:#fff; border:3px solid #d9cfb5; border-radius:16px; padding:8px 4px; font-size:15px; font-weight:700; }
+  #cars button.on { border-color:var(--navy2); background:var(--sun); }
+  #cars canvas { width:56px; height:84px; display:block; margin:0 auto; }
+
+  #voices { position:absolute; inset:0; z-index:10; background:rgba(26,47,80,.65); display:none; place-items:center; padding:16px; }
+  #voices .box { background:var(--paper); border:3px solid var(--navy2); border-radius:22px; padding:16px; max-width:460px; width:100%; max-height:92vh; overflow:auto; }
+  #voices h2 { margin:0 0 10px; } #voices h3 { margin:14px 0 6px; font-size:17px; }
+  #vlist { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; }
+  #vlist button { background:#fff; border:3px solid #d9cfb5; border-radius:16px; padding:6px 4px; font-size:15px; font-weight:700; line-height:1.1; }
+  #vlist button b { display:block; font-size:38px; line-height:1.2; }
+  #vlist button.on { border-color:var(--navy2); background:var(--sun); }
+  .seg { display:flex; gap:6px; flex-wrap:wrap; } .seg .btn { font-size:15px; padding:6px 10px; } .seg .btn.on { background:var(--sun); } .seg .btn:not(.on) { background:var(--paper); }
+  #bubble { position:absolute; left:50%; transform:translateX(-50%) translateY(-10px); top:calc(160px + env(safe-area-inset-top)); z-index:8; width:max-content; max-width:min(92vw,480px);
+            display:flex; gap:10px; align-items:center; background:#fff; border:3px solid var(--navy2); border-radius:20px; box-shadow:0 4px 0 var(--navy2);
+            padding:8px 14px; font-size:18px; font-weight:700; line-height:1.2; opacity:0; transition:opacity .35s, transform .35s; pointer-events:none; }
+  #bubble.on { opacity:1; transform:translateX(-50%) translateY(0); }
+  #bubble .face { font-size:40px; line-height:1; flex:none; }
+  #toast { position:absolute; left:50%; transform:translateX(-50%); bottom:calc(140px + env(safe-area-inset-bottom)); z-index:20;
+           background:var(--navy2); color:#fff; padding:8px 16px; border-radius:14px; font-size:16px; font-weight:500;
+           opacity:0; transition:opacity .3s; pointer-events:none; max-width:90%; text-align:center; }
+  #attr { position:absolute; left:6px; bottom:2px; z-index:3; font:11px system-ui,sans-serif; color:#333; background:rgba(255,255,255,.6); padding:1px 5px; border-radius:6px; }
+  #attr a { color:inherit; }
+  @media (min-width:800px) { #sheet { left:16px; right:auto; width:420px; } #side { bottom:30px; } }
+</style>
+</head>
+<body>
+<div id="map"></div>
+
+<div id="top">
+  <div id="searchbar">
+    <input id="q" type="search" placeholder="Kam pojedeme?" autocomplete="off" enterkeyhint="search">
+    <button class="btn" id="qgo" aria-label="Hledat">🔍</button>
+  </div>
+  <div id="results"></div>
+</div>
+
+<div id="nav">
+  <div class="line1">
+    <div id="navArrow">⬆</div>
+    <div><div id="navDist"></div><div id="navText"></div></div>
+  </div>
+  <div id="navInfo"><span id="navRemain"></span><span><button class="btn alt" id="navSpeed" style="display:none">▶ 1×</button> <button class="btn alt" id="navStop">Konec</button></span></div>
+</div>
+
+<div id="side">
+  <button class="btn round" id="bSeason" title="Léto / zima">☀️</button>
+  <button class="btn round" id="bCar" title="Vybrat autíčko"></button>
+  <button class="btn round" id="bVoice" title="Kdo nás vede?">🧭</button>
+  <button class="btn round" id="bLocate" title="Kde jsem">📍</button>
+  <button class="btn round" id="bNorth" title="Otočit mapu">🧭</button>
+</div>
+
+<div id="sheet"></div>
+
+<div id="garage"><div class="box">
+  <h2>Vyber si autíčko</h2>
+  <div id="cars"></div>
+</div></div>
+
+<div id="voices"><div class="box">
+  <h2>Kdo nás povede?</h2>
+  <div id="vlist"></div>
+  <h3>Legrační hlášky cestou</h3>
+  <div class="seg" id="vfun"><button class="btn" data-f="2">Často</button><button class="btn" data-f="1">Občas</button><button class="btn" data-f="0">Vypnuto</button></div>
+  <h3>Hlas</h3>
+  <div class="seg" id="vmute"><button class="btn" data-m="0">🔊 Mluvit</button><button class="btn" data-m="1">🔇 Jen bublinky</button></div>
+  <div class="row" style="display:flex;justify-content:flex-end;margin-top:14px"><button class="btn" id="vOk">Hotovo</button></div>
+</div></div>
+<div id="bubble"><span class="face"></span><span class="txt"></span></div>
+<div id="toast"></div>
+<div id="attr">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> · <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> · OSRM · Photon</div>
+
+<script src="https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl.js"></script>
+<script>
+'use strict';
+/* =====================================================================
+   ŽIVÁ MAPA – prototyp
+   Data: OpenStreetMap (dlaždice OpenFreeMap), výšky AWS Terrain Tiles,
+   trasy OSRM (demo server), hledání Photon, texty Wikipedie.
+   ===================================================================== */
+const $ = id => document.getElementById(id);
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('zm.' + k); return v === null ? d : v; } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem('zm.' + k, v); } catch (e) {} }
+};
+
+/* ---------- geometrie ---------- */
+const R = 6371000, rad = Math.PI / 180;
+function dist(a, b) {
+  const dLat = (b[1] - a[1]) * rad, dLng = (b[0] - a[0]) * rad;
+  const s = Math.sin(dLat / 2) ** 2 + Math.cos(a[1] * rad) * Math.cos(b[1] * rad) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(s));
+}
+function bearing(a, b) {
+  const y = Math.sin((b[0] - a[0]) * rad) * Math.cos(b[1] * rad);
+  const x = Math.cos(a[1] * rad) * Math.sin(b[1] * rad) - Math.sin(a[1] * rad) * Math.cos(b[1] * rad) * Math.cos((b[0] - a[0]) * rad);
+  return (Math.atan2(y, x) / rad + 360) % 360;
+}
+/* Polyline s kumulativní délkou; at(d) vrátí bod a směr ve vzdálenosti d od začátku. */
+class Path {
+  constructor(coords) {
+    this.c = coords; this.cum = [0];
+    for (let i = 1; i < coords.length; i++) this.cum.push(this.cum[i - 1] + dist(coords[i - 1], coords[i]));
+    this.len = this.cum[this.cum.length - 1];
+  }
+  at(d) {
+    d = Math.max(0, Math.min(this.len, d));
+    let lo = 0, hi = this.cum.length - 1;
+    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (this.cum[m] <= d) lo = m; else hi = m; }
+    const a = this.c[lo], b = this.c[hi] || a, seg = this.cum[hi] - this.cum[lo];
+    const t = seg > 0 ? (d - this.cum[lo]) / seg : 0;
+    return { p: [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], brg: seg > 0 ? bearing(a, b) : 0, i: lo };
+  }
+  /* Kolmý průmět bodu na trasu. from/to omezuje hledání na okno indexů. */
+  project(p, from = 0, to = this.c.length - 1) {
+    const kx = Math.cos(p[1] * rad) * 111320, ky = 110540;
+    let best = { d: Infinity, along: 0, i: 0 };
+    for (let i = Math.max(0, from); i < Math.min(this.c.length - 1, to); i++) {
+      const a = this.c[i], b = this.c[i + 1];
+      const ax = (a[0] - p[0]) * kx, ay = (a[1] - p[1]) * ky, bx = (b[0] - p[0]) * kx, by = (b[1] - p[1]) * ky;
+      const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+      const t = l2 ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / l2)) : 0;
+      const d = Math.hypot(ax + dx * t, ay + dy * t);
+      if (d < best.d) best = { d, along: this.cum[i] + (this.cum[i + 1] - this.cum[i]) * t, i };
+    }
+    return best;
+  }
+}
+const fmtDist = m => m >= 10000 ? Math.round(m / 1000) + ' km' : m >= 1000 ? (m / 1000).toFixed(1).replace('.', ',') + ' km' : Math.max(10, Math.round(m / 10) * 10) + ' m';
+const fmtTime = s => { const m = Math.round(s / 60); return m >= 60 ? Math.floor(m / 60) + ' h ' + (m % 60) + ' min' : Math.max(1, m) + ' min'; };
+
+/* ---------- obrázky kreslené na canvas (vlastní grafika) ---------- */
+function cv(w, h, draw) { const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'); draw(g, w, h); return c; }
+function rr(g, x, y, w, h, r) { g.beginPath(); g.roundRect(x, y, w, h, r); }
+/* Auto z ptačí perspektivy, předek nahoře. */
+function carSprite(o) {
+  const w = 56, h = o.long ? 120 : 84;
+  return cv(w, h, g => {
+    g.fillStyle = 'rgba(0,0,0,.22)'; rr(g, 9, 8, w - 14, h - 10, 12); g.fill();
+    g.fillStyle = '#20232b';                                   // kola
+    for (const y of [16, h - 30]) { g.fillRect(4, y, 8, 16); g.fillRect(w - 12, y, 8, 16); }
+    if (o.tractor) { g.fillRect(0, h - 38, 12, 30); g.fillRect(w - 12, h - 38, 12, 30); }
+    g.fillStyle = o.body; g.strokeStyle = '#1d2433'; g.lineWidth = 3;
+    rr(g, 8, 5, w - 16, h - 10, o.long ? 8 : 13); g.fill(); g.stroke();
+    if (o.stripe) { g.fillStyle = o.stripe; g.fillRect(w / 2 - 5, 6, 10, h - 12); }
+    g.fillStyle = '#bfe6ff'; g.strokeStyle = '#1d2433'; g.lineWidth = 2;
+    if (o.long) { for (let y = 26; y < h - 20; y += 20) { g.fillRect(11, y, 5, 12); g.fillRect(w - 16, y, 5, 12); } rr(g, 13, 9, w - 26, 12, 4); g.fill(); g.stroke(); }
+    else { rr(g, 13, 22, w - 26, 14, 5); g.fill(); g.stroke(); rr(g, 14, h - 30, w - 28, 10, 4); g.fill(); g.stroke(); g.fillStyle = o.roof || o.body; rr(g, 13, 37, w - 26, h - 68, 4); g.fill(); }
+    g.fillStyle = '#fff3a8'; g.fillRect(12, 4, 8, 4); g.fillRect(w - 20, 4, 8, 4);   // světla
+    g.fillStyle = '#e5352b'; g.fillRect(12, h - 7, 8, 3); g.fillRect(w - 20, h - 7, 8, 3);
+    if (o.siren) { g.fillStyle = '#2b6cff'; g.fillRect(16, 42, 11, 7); g.fillStyle = '#ff3b30'; g.fillRect(29, 42, 11, 7); }
+    if (o.ladder) { g.strokeStyle = '#e9e9e9'; g.lineWidth = 3; g.strokeRect(22, 44, 12, h - 60); for (let y = 52; y < h - 20; y += 9) { g.beginPath(); g.moveTo(22, y); g.lineTo(34, y); g.stroke(); } }
+  });
+}
+const CARS = [
+  { id: 'red', name: 'Červené', body: '#e5483b' },
+  { id: 'blue', name: 'Modré', body: '#3d7be0' },
+  { id: 'racer', name: 'Závodní', body: '#ffd23f', stripe: '#1d2433' },
+  { id: 'police', name: 'Policie', body: '#f4f6f8', stripe: '#2e9e5b', siren: true },
+  { id: 'fire', name: 'Hasiči', body: '#d62a20', long: true, ladder: true, siren: true },
+  { id: 'bus', name: 'Autobus', body: '#f08a24', long: true },
+  { id: 'tractor', name: 'Traktor', body: '#3aa655', tractor: true, roof: '#2c7d40' },
+  { id: 'taxi', name: 'Taxi', body: '#ffe14d', roof: '#1d2433' },
+  { id: 'pink', name: 'Růžové', body: '#ff7ab8' }
+];
+const TRAFFIC = ['#e5483b', '#3d7be0', '#f4f6f8', '#7a8597', '#3aa655', '#f08a24', '#8d5ad6', '#22303f'];
+function trainSprite() {
+  return cv(44, 260, (g, w, h) => {
+    for (let k = 0; k < 3; k++) {
+      const y = 4 + k * 86;
+      g.fillStyle = 'rgba(0,0,0,.2)'; rr(g, 8, y + 4, w - 10, 80, 8); g.fill();
+      g.fillStyle = k === 0 ? '#2456b8' : '#f1f3f6'; g.strokeStyle = '#1d2433'; g.lineWidth = 3; rr(g, 5, y, w - 12, 80, k === 0 ? 14 : 6); g.fill(); g.stroke();
+      g.fillStyle = '#ffd23f'; g.fillRect(8, y + 36, w - 18, 6);
+      g.fillStyle = '#2456b8'; if (k) g.fillRect(8, y + 8, w - 18, 8);
+    }
+    g.fillStyle = '#bfe6ff'; rr(g, 11, 10, w - 24, 12, 5); g.fill();
+  });
+}
+function cabinSprite() {
+  return cv(40, 40, g => { g.fillStyle = 'rgba(0,0,0,.2)'; rr(g, 10, 12, 24, 24, 6); g.fill(); g.fillStyle = '#e5483b'; g.strokeStyle = '#1d2433'; g.lineWidth = 3; rr(g, 7, 7, 24, 24, 7); g.fill(); g.stroke(); g.fillStyle = '#bfe6ff'; g.fillRect(11, 12, 16, 8); });
+}
+function planeSprite() {
+  return cv(120, 120, g => {
+    g.translate(60, 60);
+    g.fillStyle = 'rgba(0,0,0,.18)'; g.beginPath(); g.ellipse(10, 12, 14, 52, 0, 0, 7); g.fill();
+    g.fillStyle = '#f6f7f9'; g.strokeStyle = '#1d2433'; g.lineWidth = 3;
+    g.beginPath(); g.moveTo(0, -8); g.lineTo(54, 14); g.lineTo(54, 24); g.lineTo(0, 12); g.lineTo(-54, 24); g.lineTo(-54, 14); g.closePath(); g.fill(); g.stroke();
+    g.beginPath(); g.moveTo(0, 36); g.lineTo(22, 50); g.lineTo(22, 56); g.lineTo(0, 50); g.lineTo(-22, 56); g.lineTo(-22, 50); g.closePath(); g.fill(); g.stroke();
+    g.beginPath(); g.ellipse(0, 0, 10, 54, 0, 0, 7); g.fill(); g.stroke();
+    g.fillStyle = '#e5483b'; g.fillRect(-3, 34, 6, 20); g.fillStyle = '#3d7be0'; g.beginPath(); g.ellipse(0, -40, 6, 8, 0, 0, 7); g.fill();
+  });
+}
+function diggerSprite() {
+  return cv(64, 64, g => {
+    g.fillStyle = '#20232b'; rr(g, 8, 44, 40, 12, 6); g.fill();
+    g.fillStyle = '#ffc928'; g.strokeStyle = '#1d2433'; g.lineWidth = 3; rr(g, 12, 24, 30, 22, 4); g.fill(); g.stroke();
+    g.fillStyle = '#bfe6ff'; g.fillRect(17, 28, 12, 10);
+    g.strokeStyle = '#ffc928'; g.lineWidth = 7; g.lineCap = 'round'; g.beginPath(); g.moveTo(38, 28); g.lineTo(52, 10); g.lineTo(58, 34); g.stroke();
+    g.strokeStyle = '#1d2433'; g.lineWidth = 2; g.beginPath(); g.moveTo(38, 28); g.lineTo(52, 10); g.lineTo(58, 34); g.stroke();
+    g.fillStyle = '#5b6474'; g.beginPath(); g.moveTo(50, 34); g.lineTo(63, 34); g.lineTo(58, 46); g.closePath(); g.fill();
+  });
+}
+const SKI_COLORS = ['#e5483b', '#3d7be0', '#ffd23f', '#3aa655', '#ff7ab8', '#8d5ad6', '#f08a24'];
+/* Lyžař shora, špičky lyží nahoře. */
+function skierSprite(col) {
+  return cv(30, 60, g => {
+    g.fillStyle = 'rgba(0,0,0,.18)'; g.beginPath(); g.ellipse(17, 33, 7, 22, 0, 0, 7); g.fill();
+    g.strokeStyle = col === '#3d7be0' ? '#e5483b' : '#2456b8'; g.lineWidth = 3.5; g.lineCap = 'round';      // lyže
+    g.beginPath(); g.moveTo(11, 4); g.lineTo(11, 56); g.moveTo(19, 4); g.lineTo(19, 56); g.stroke();
+    g.strokeStyle = '#1d2433'; g.lineWidth = 1.8; g.beginPath(); g.moveTo(5, 28); g.lineTo(2, 44); g.moveTo(25, 28); g.lineTo(28, 44); g.stroke();   // hůlky
+    g.fillStyle = col; g.lineWidth = 2; g.beginPath(); g.ellipse(15, 32, 7, 6, 0, 0, 7); g.fill(); g.stroke();
+    g.fillStyle = '#ffd9b5'; g.beginPath(); g.arc(15, 24, 4, 0, 7); g.fill(); g.stroke();
+    g.fillStyle = col === '#ffd23f' ? '#e5483b' : '#ffd23f'; g.beginPath(); g.arc(15, 22.5, 3.5, Math.PI, 0); g.fill();
+  });
+}
+function chairSprite() {
+  return cv(44, 30, g => {
+    g.fillStyle = 'rgba(0,0,0,.18)'; g.fillRect(6, 12, 36, 14);
+    g.fillStyle = '#4a4f5c'; g.fillRect(3, 8, 36, 12); g.fillStyle = '#1d2433'; g.fillRect(20, 0, 3, 10);
+    const P = ['#e5483b', '#3d7be0', '#3aa655', '#ffd23f'];
+    for (let k = 0; k < 2; k++) { g.fillStyle = P[(Math.random() * 4) | 0]; g.beginPath(); g.arc(12 + k * 18, 14, 6, 0, 7); g.fill(); g.strokeStyle = '#1d2433'; g.lineWidth = 2; g.stroke(); }
+  });
+}
+function pinSprite(emoji, bg) {
+  return cv(64, 76, g => {
+    g.fillStyle = bg; g.strokeStyle = '#1d2433'; g.lineWidth = 4;
+    g.beginPath(); g.arc(32, 30, 25, Math.PI * 0.82, Math.PI * 0.18); g.lineTo(32, 72); g.closePath(); g.fill(); g.stroke();
+    g.fillStyle = '#fffaf0'; g.beginPath(); g.arc(32, 30, 18, 0, 7); g.fill();
+    g.font = '24px system-ui, "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#1d2433'; g.fillText(emoji, 32, 32);
+  });
+}
+function treeTile(winter) {
+  return cv(128, 128, g => {
+    const T = [[14, 22, 13], [50, 12, 11], [34, 46, 14], [62, 50, 10], [8, 58, 9], [86, 26, 13], [112, 14, 10], [100, 56, 14], [20, 92, 13], [52, 84, 11], [78, 100, 14], [114, 96, 11], [40, 120, 9], [124, 122, 8]];
+    for (const [x, y, s] of T) {
+      g.fillStyle = 'rgba(0,0,0,.18)'; g.beginPath(); g.ellipse(x + 3, y + s * 0.55, s * 0.6, s * 0.25, 0, 0, 7); g.fill();
+      g.fillStyle = winter ? '#3d6b58' : '#2f8a4b'; g.beginPath(); g.moveTo(x, y - s); g.lineTo(x + s * 0.7, y + s * 0.5); g.lineTo(x - s * 0.7, y + s * 0.5); g.closePath(); g.fill();
+      g.fillStyle = winter ? '#ffffff' : '#48a862'; g.beginPath(); g.moveTo(x, y - s); g.lineTo(x + s * 0.38, y - s * 0.15); g.lineTo(x - s * 0.38, y - s * 0.15); g.closePath(); g.fill();
+    }
+  });
+}
+const img = c => c.getContext('2d').getImageData(0, 0, c.width, c.height);
+
+/* ---------- styl mapy: léto / zima ---------- */
+const PAL = {
+  summer: { bg: '#cfe8a9', farm: '#e6e3a1', grass: '#b5dd8c', wood: '#7fc27a', sand: '#f1e2b0', rock: '#c9c4b8', ice: '#eef7fb', resid: '#ecdcc0', indus: '#dcd3cc',
+            water: '#6fbde8', road: '#ffffff', roadMajor: '#ffe9a6', motorway: '#ffb648', casing: '#8c7b62', path: '#a8825a', roof: '#d9654a', wall: '#e8d2b0', block: '#cfd3da', label: '#1d2433', halo: '#fffaf0', hill: '#5b4a2e', runway: '#9aa3ad' },
+  winter: { bg: '#f4f8fb', farm: '#ffffff', grass: '#eef4f7', wood: '#cfe2dc', sand: '#f1efe8', rock: '#d4d9de', ice: '#e1f1fa', resid: '#e6e6ea', indus: '#d8dbe0',
+            water: '#a9d3ea', road: '#fbfbfb', roadMajor: '#e9e2cf', motorway: '#f0b45c', casing: '#8b93a1', path: '#9aa3ad', roof: '#d0705a', wall: '#ece3d3', block: '#d5dae2', label: '#1d2433', halo: '#ffffff', hill: '#56617a', runway: '#8f98a5' }
+};
+let season = store.get('season', (() => { const m = new Date().getMonth(); return (m === 11 || m <= 1) ? 'winter' : 'summer'; })());
+
+function buildStyle(P) {
+  const tr = (cls) => ['all', ['==', ['geometry-type'], 'LineString'], ['in', ['get', 'class'], ['literal', cls]]];
+  const w = (a, b, c) => ['interpolate', ['exponential', 1.6], ['zoom'], 6, a, 12, b, 18, c];
+  const font = ['Noto Sans Bold'];
+  const name = ['coalesce', ['get', 'name:cs'], ['get', 'name']];
+  return {
+    version: 8,
+    glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
+    sources: {
+      omt: { type: 'vector', url: 'https://tiles.openfreemap.org/planet' },
+      dem: { type: 'raster-dem', tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'], encoding: 'terrarium', tileSize: 256, maxzoom: 13 },
+      demShade: { type: 'raster-dem', tiles: ['https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png'], encoding: 'terrarium', tileSize: 256, maxzoom: 13 },
+      route: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
+      life: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
+      pistes: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
+      me: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
+      pins: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } }
+    },
+    layers: [
+      { id: 'bg', type: 'background', paint: { 'background-color': P.bg } },
+      { id: 'lc-farm', type: 'fill', source: 'omt', 'source-layer': 'landcover', filter: ['==', ['get', 'class'], 'farmland'], paint: { 'fill-color': P.farm } },
+      { id: 'lc-grass', type: 'fill', source: 'omt', 'source-layer': 'landcover', filter: ['in', ['get', 'class'], ['literal', ['grass', 'wetland']]], paint: { 'fill-color': P.grass } },
+      { id: 'lu-resid', type: 'fill', source: 'omt', 'source-layer': 'landuse', filter: ['in', ['get', 'class'], ['literal', ['residential', 'suburb', 'neighbourhood', 'commercial', 'retail']]], paint: { 'fill-color': P.resid } },
+      { id: 'lu-indus', type: 'fill', source: 'omt', 'source-layer': 'landuse', filter: ['in', ['get', 'class'], ['literal', ['industrial', 'railway', 'quarry']]], paint: { 'fill-color': P.indus } },
+      { id: 'park', type: 'fill', source: 'omt', 'source-layer': 'park', paint: { 'fill-color': P.grass, 'fill-opacity': 0.5 } },
+      { id: 'lc-sand', type: 'fill', source: 'omt', 'source-layer': 'landcover', filter: ['==', ['get', 'class'], 'sand'], paint: { 'fill-color': P.sand } },
+      { id: 'lc-rock', type: 'fill', source: 'omt', 'source-layer': 'landcover', filter: ['==', ['get', 'class'], 'rock'], paint: { 'fill-color': P.rock } },
+      { id: 'lc-ice', type: 'fill', source: 'omt', 'source-layer': 'landcover', filter: ['==', ['get', 'class'], 'ice'], paint: { 'fill-color': P.ice } },
+      { id: 'lc-wood', type: 'fill', source: 'omt', 'source-layer': 'landcover', filter: ['==', ['get', 'class'], 'wood'], paint: { 'fill-color': P.wood } },
+      { id: 'lc-trees', type: 'fill', source: 'omt', 'source-layer': 'landcover', minzoom: 11.5, filter: ['==', ['get', 'class'], 'wood'], paint: { 'fill-pattern': 'trees', 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 11.5, 0, 12.5, 1] } },
+      { id: 'hills', type: 'hillshade', source: 'demShade', paint: { 'hillshade-shadow-color': P.hill, 'hillshade-highlight-color': '#ffffff', 'hillshade-accent-color': P.hill, 'hillshade-exaggeration': 0.35 } },
+      { id: 'water', type: 'fill', source: 'omt', 'source-layer': 'water', paint: { 'fill-color': P.water } },
+      { id: 'waterway', type: 'line', source: 'omt', 'source-layer': 'waterway', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': P.water, 'line-width': ['interpolate', ['exponential', 1.5], ['zoom'], 8, 0.8, 14, 3, 18, 10] } },
+      { id: 'aero-area', type: 'fill', source: 'omt', 'source-layer': 'aeroway', filter: ['==', ['geometry-type'], 'Polygon'], paint: { 'fill-color': P.runway, 'fill-opacity': 0.6 } },
+      { id: 'aero-line', type: 'line', source: 'omt', 'source-layer': 'aeroway', filter: ['==', ['geometry-type'], 'LineString'], paint: { 'line-color': P.runway, 'line-width': ['interpolate', ['exponential', 1.6], ['zoom'], 10, 1.5, 14, ['match', ['get', 'class'], 'runway', 22, 6], 17, ['match', ['get', 'class'], 'runway', 120, 30]] } },
+
+      { id: 'path', type: 'line', source: 'omt', 'source-layer': 'transportation', minzoom: 13, filter: tr(['path', 'track']), layout: { 'line-cap': 'round' }, paint: { 'line-color': P.path, 'line-width': ['interpolate', ['linear'], ['zoom'], 13, 0.8, 18, 3], 'line-dasharray': [1, 2] } },
+      { id: 'road-minor-case', type: 'line', source: 'omt', 'source-layer': 'transportation', minzoom: 12, filter: tr(['minor', 'service', 'tertiary']), layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': P.casing, 'line-width': w(0.2, 2.4, 22) } },
+      { id: 'road-major-case', type: 'line', source: 'omt', 'source-layer': 'transportation', filter: tr(['primary', 'secondary', 'trunk', 'motorway']), layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': P.casing, 'line-width': w(1.2, 5, 34) } },
+      { id: 'road-minor', type: 'line', source: 'omt', 'source-layer': 'transportation', minzoom: 12, filter: tr(['minor', 'service', 'tertiary']), layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': P.road, 'line-width': w(0.1, 1.4, 18) } },
+      { id: 'road-major', type: 'line', source: 'omt', 'source-layer': 'transportation', filter: tr(['primary', 'secondary', 'trunk']), layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': P.roadMajor, 'line-width': w(0.7, 3.4, 28) } },
+      { id: 'road-motorway', type: 'line', source: 'omt', 'source-layer': 'transportation', filter: tr(['motorway']), layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': P.motorway, 'line-width': w(0.9, 3.8, 30) } },
+
+      { id: 'build-line', type: 'line', source: 'omt', 'source-layer': 'transportation', filter: ['in', '_construction', ['get', 'class']], layout: { 'line-cap': 'butt' }, paint: { 'line-color': '#ff8a1f', 'line-width': w(1, 4, 26), 'line-dasharray': [1.2, 1] } },
+      { id: 'build-fill', type: 'line', source: 'omt', 'source-layer': 'transportation', filter: ['in', '_construction', ['get', 'class']], paint: { 'line-color': '#1d2433', 'line-width': w(1, 4, 26), 'line-dasharray': [0, 1.2, 1, 0], 'line-opacity': 0.75 } },
+
+      { id: 'rail', type: 'line', source: 'omt', 'source-layer': 'transportation', filter: tr(['rail', 'transit']), paint: { 'line-color': '#4a4f5c', 'line-width': ['interpolate', ['exponential', 1.5], ['zoom'], 8, 0.8, 14, 2.5, 18, 9] } },
+      { id: 'rail-ties', type: 'line', source: 'omt', 'source-layer': 'transportation', minzoom: 13, filter: tr(['rail', 'transit']), paint: { 'line-color': '#e9e4d6', 'line-width': ['interpolate', ['exponential', 1.5], ['zoom'], 13, 1, 18, 5], 'line-dasharray': [0.4, 2] } },
+      { id: 'cable', type: 'line', source: 'omt', 'source-layer': 'transportation', minzoom: 11, filter: ['==', ['get', 'class'], 'aerialway'], paint: { 'line-color': '#1d2433', 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 1, 17, 3] } },
+
+      { id: 'pistes-area', type: 'fill', source: 'pistes', minzoom: 12, filter: ['==', ['geometry-type'], 'Polygon'], paint: { 'fill-color': '#ffffff', 'fill-opacity': 0.9, 'fill-outline-color': ['match', ['get', 'diff'], 'novice', '#3aa655', 'easy', '#3d7be0', 'intermediate', '#e5483b', 'advanced', '#1d2433', 'expert', '#1d2433', 'freeride', '#f08a24', '#9cc3dd'] } },
+      { id: 'pistes-edge', type: 'line', source: 'pistes', minzoom: 12, filter: ['==', ['geometry-type'], 'LineString'], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': ['match', ['get', 'diff'], 'novice', '#3aa655', 'easy', '#3d7be0', 'intermediate', '#e5483b', 'advanced', '#1d2433', 'expert', '#1d2433', 'freeride', '#f08a24', '#9cc3dd'], 'line-opacity': 0.85, 'line-width': ['interpolate', ['exponential', 2], ['zoom'], 12, 2.4, 16, 29, 20, 460] } },
+      { id: 'pistes', type: 'line', source: 'pistes', minzoom: 12, filter: ['==', ['geometry-type'], 'LineString'], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': ['interpolate', ['exponential', 2], ['zoom'], 12, 1.4, 16, 23, 20, 368] } },
+      { id: 'route-case', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': ['interpolate', ['linear'], ['zoom'], 6, 6, 18, 26] } },
+      { id: 'route-line', type: 'line', source: 'route', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#7b4bff', 'line-width': ['interpolate', ['linear'], ['zoom'], 6, 3.5, 18, 18] } },
+
+      { id: 'life', type: 'symbol', source: 'life', minzoom: 13, layout: { 'icon-image': ['get', 'icon'], 'icon-rotate': ['get', 'brg'], 'icon-rotation-alignment': 'map', 'icon-pitch-alignment': 'map', 'icon-allow-overlap': true, 'icon-ignore-placement': true,
+        'icon-size': ['interpolate', ['exponential', 2], ['zoom'], 13, ['*', 0.13, ['coalesce', ['get', 'sc'], 1]], 17, ['*', 0.6, ['coalesce', ['get', 'sc'], 1]], 20, ['*', 2.6, ['coalesce', ['get', 'sc'], 1]]] } },
+
+      { id: 'buildings', type: 'fill-extrusion', source: 'omt', 'source-layer': 'building', minzoom: 14,
+        paint: { 'fill-extrusion-color': ['step', ['coalesce', ['get', 'render_height'], 6], P.wall, 7, P.roof, 13, '#e9b872', 18, '#c9573f', 24, P.block],
+                 'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], 14, 0, 15, ['coalesce', ['get', 'render_height'], 6]],
+                 'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0], 'fill-extrusion-opacity': 0.95 } },
+
+      { id: 'diggers', type: 'symbol', source: 'omt', 'source-layer': 'transportation', minzoom: 11, filter: ['in', '_construction', ['get', 'class']],
+        layout: { 'symbol-placement': 'line', 'symbol-spacing': 220, 'icon-image': 'digger', 'icon-size': ['interpolate', ['linear'], ['zoom'], 11, 0.3, 16, 0.6], 'icon-rotation-alignment': 'viewport', 'icon-allow-overlap': true } },
+
+      { id: 'me', type: 'symbol', source: 'me', layout: { 'icon-image': ['get', 'icon'], 'icon-rotate': ['get', 'brg'], 'icon-rotation-alignment': 'map', 'icon-pitch-alignment': 'map', 'icon-allow-overlap': true, 'icon-ignore-placement': true,
+        'icon-size': ['interpolate', ['exponential', 1.6], ['zoom'], 6, 0.3, 13, 0.45, 17, 0.8, 20, 2.4] } },
+
+      { id: 'peaks', type: 'symbol', source: 'omt', 'source-layer': 'mountain_peak', minzoom: 10, layout: { 'text-field': ['concat', '▲ ', name], 'text-font': font, 'text-size': 13 }, paint: { 'text-color': '#5b4a2e', 'text-halo-color': P.halo, 'text-halo-width': 2 } },
+      { id: 'poi', type: 'symbol', source: 'omt', 'source-layer': 'poi', minzoom: 12, filter: ['all', ['has', 'name'], ['in', ['get', 'class'], ['literal', ['castle', 'monument', 'museum', 'attraction', 'zoo', 'place_of_worship', 'stadium']]], ['<=', ['get', 'rank'], ['interpolate', ['linear'], ['zoom'], 12, 3, 16, 40]]],
+        layout: { 'icon-image': ['match', ['get', 'class'], 'castle', 'poi-castle', 'museum', 'poi-museum', 'zoo', 'poi-zoo', 'place_of_worship', 'poi-church', 'stadium', 'poi-stadium', 'poi-star'], 'icon-size': 0.5, 'icon-anchor': 'bottom',
+                  'text-field': name, 'text-font': font, 'text-size': 13, 'text-anchor': 'top', 'text-offset': [0, 0.2], 'text-optional': true, 'text-max-width': 8 },
+        paint: { 'text-color': P.label, 'text-halo-color': P.halo, 'text-halo-width': 2 } },
+      { id: 'place-small', type: 'symbol', source: 'omt', 'source-layer': 'place', minzoom: 10, filter: ['in', ['get', 'class'], ['literal', ['village', 'suburb', 'hamlet', 'neighbourhood', 'quarter']]],
+        layout: { 'text-field': name, 'text-font': font, 'text-size': ['interpolate', ['linear'], ['zoom'], 10, 12, 16, 17], 'text-max-width': 8 }, paint: { 'text-color': P.label, 'text-halo-color': P.halo, 'text-halo-width': 2.2 } },
+      { id: 'place-big', type: 'symbol', source: 'omt', 'source-layer': 'place', filter: ['in', ['get', 'class'], ['literal', ['city', 'town']]],
+        layout: { 'text-field': name, 'text-font': font, 'symbol-sort-key': ['get', 'rank'], 'text-size': ['interpolate', ['linear'], ['zoom'], 5, ['match', ['get', 'class'], 'city', 15, 11], 12, ['match', ['get', 'class'], 'city', 26, 19]], 'text-max-width': 8 },
+        paint: { 'text-color': P.label, 'text-halo-color': P.halo, 'text-halo-width': 2.5 } },
+      { id: 'pins', type: 'symbol', source: 'pins', layout: { 'icon-image': ['get', 'icon'], 'icon-size': 0.6, 'icon-anchor': 'bottom', 'icon-allow-overlap': true, 'icon-ignore-placement': true } }
+    ]
+  };
+}
+/* Barvy, které se při přepnutí ročního období mění bez nového načtení mapy. */
+function applySeason() {
+  const P = PAL[season], set = (l, p, v) => map.getLayer(l) && map.setPaintProperty(l, p, v);
+  set('bg', 'background-color', P.bg); set('lc-farm', 'fill-color', P.farm); set('lc-grass', 'fill-color', P.grass); set('park', 'fill-color', P.grass);
+  set('lu-resid', 'fill-color', P.resid); set('lu-indus', 'fill-color', P.indus); set('lc-sand', 'fill-color', P.sand); set('lc-rock', 'fill-color', P.rock);
+  set('lc-wood', 'fill-color', P.wood); set('water', 'fill-color', P.water); set('waterway', 'line-color', P.water);
+  set('road-minor', 'line-color', P.road); set('road-major', 'line-color', P.roadMajor); set('road-motorway', 'line-color', P.motorway);
+  set('road-minor-case', 'line-color', P.casing); set('road-major-case', 'line-color', P.casing); set('path', 'line-color', P.path);
+  set('hills', 'hillshade-shadow-color', P.hill); set('hills', 'hillshade-accent-color', P.hill);
+  set('buildings', 'fill-extrusion-color', ['step', ['coalesce', ['get', 'render_height'], 6], P.wall, 7, P.roof, 13, '#e9b872', 18, '#c9573f', 24, P.block]);
+  for (const l of ['peaks', 'poi', 'place-small', 'place-big']) set(l, 'text-halo-color', P.halo);
+  if (map.hasImage('trees')) map.updateImage('trees', img(treeTile(season === 'winter')));
+  $('bSeason').textContent = season === 'winter' ? '❄️' : '☀️';
+  if (typeof updatePistes === 'function' && life) updatePistes();
+  $('map').style.background = season === 'winter' ? '#dfeaf2' : '#bfe3f5';
+}
+
+/* ---------- mapa ---------- */
+const CZ = [[12.0, 48.5], [18.9, 51.1]];
+const map = new maplibregl.Map({
+  container: 'map', style: buildStyle(PAL[season]), bounds: CZ, fitBoundsOptions: { padding: 20 },
+  maxPitch: 70, minZoom: 5, maxBounds: [[8, 46], [23, 53.5]], attributionControl: false, hash: false
+});
+map.dragRotate.enable(); map.touchZoomRotate.enableRotation(); map.touchPitch.enable();
+window.map = map;
+
+map.on('styleimagemissing', e => {
+  const id = e.id; let c = null, ratio = 1;
+  if (id === 'trees') { c = treeTile(season === 'winter'); ratio = 3; }
+  else if (id === 'digger') c = diggerSprite();
+  else if (id === 'train') c = trainSprite();
+  else if (id === 'cabin') c = cabinSprite();
+  else if (id === 'chair') c = chairSprite();
+  else if (id.startsWith('ski-')) c = skierSprite(SKI_COLORS[+id.slice(4)] || '#e5483b');
+  else if (id === 'plane') c = planeSprite();
+  else if (id.startsWith('car-')) { const k = CARS.find(x => 'car-' + x.id === id); if (k) c = carSprite(k); }
+  else if (id.startsWith('tr-')) c = carSprite({ body: TRAFFIC[+id.slice(3)] });
+  else if (id.startsWith('poi-') || id.startsWith('pin-')) {
+    const E = { 'poi-castle': ['🏰', '#ffc94a'], 'poi-museum': ['🏛️', '#ffc94a'], 'poi-zoo': ['🦁', '#9be07a'], 'poi-church': ['⛪', '#ffc94a'], 'poi-stadium': ['⚽', '#9be07a'], 'poi-star': ['⭐', '#ffc94a'], 'pin-goal': ['🏁', '#ff6b5a'], 'pin-start': ['🚩', '#6fd08c'] }[id];
+    if (E) c = pinSprite(E[0], E[1]);
+  }
+  if (c) map.addImage(id, img(c), { pixelRatio: ratio });
+});
+
+let terrainOn = false;
+map.on('load', () => {
+  try { map.setTerrain({ source: 'dem', exaggeration: 1.3 }); terrainOn = true; } catch (e) { console.warn('terén nelze zapnout', e); }
+  applySeason();
+  map.easeTo({ pitch: 50, duration: 1200 });
+  drawCarButton(); updateMe();
+  requestAnimationFrame(tick);
+});
+map.on('error', e => console.warn('map error', e && e.error && e.error.message));
+
+/* ---------- drobnosti UI ---------- */
+let toastT;
+function toast(t, ms = 3200) { const el = $('toast'); el.textContent = t; el.style.opacity = 1; clearTimeout(toastT); toastT = setTimeout(() => el.style.opacity = 0, ms); }
+function sheet(html) { const s = $('sheet'); if (!html) { s.style.display = 'none'; s.innerHTML = ''; return; } s.innerHTML = html; s.style.display = 'block'; }
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+$('bSeason').onclick = () => { season = season === 'winter' ? 'summer' : 'winter'; store.set('season', season); applySeason(); toast(season === 'winter' ? 'Zima – všude napadl sníh ❄️' : 'Léto – všechno se zelená ☀️'); };
+$('bNorth').onclick = () => map.easeTo({ bearing: 0, pitch: map.getPitch() > 20 ? 0 : 55 });
+
+/* ---------- garáž ---------- */
+let myCar = store.get('car', 'red'); if (!CARS.some(c => c.id === myCar)) myCar = 'red';
+function drawCarButton() { const b = $('bCar'); b.innerHTML = ''; const src = carSprite(CARS.find(c => c.id === myCar)); b.appendChild(cv(76, 76, g => { const s = 72 / src.height; g.drawImage(src, (76 - src.width * s) / 2, 2, src.width * s, src.height * s); })); }
+$('bCar').onclick = () => {
+  const box = $('cars'); box.innerHTML = '';
+  for (const c of CARS) {
+    const b = document.createElement('button'); if (c.id === myCar) b.className = 'on';
+    const src = carSprite(c); b.appendChild(cv(56, 84, g => { const s = Math.min(1, 84 / src.height); g.drawImage(src, (56 - src.width * s) / 2, (84 - src.height * s) / 2, src.width * s, src.height * s); }));
+    b.appendChild(document.createTextNode(c.name));
+    b.onclick = () => { myCar = c.id; store.set('car', myCar); drawCarButton(); updateMe(); $('garage').style.display = 'none'; };
+    box.appendChild(b);
+  }
+  $('garage').style.display = 'grid';
+};
+$('garage').onclick = e => { if (e.target.id === 'garage') $('garage').style.display = 'none'; };
+
+/* ---------- moje poloha ---------- */
+let gps = null;          // {p:[lng,lat], brg, speed, acc, t}
+let shown = null;        // co je právě nakreslené jako moje autíčko {p, brg}
+let watchId = null;
+function updateMe() {
+  const src = map.getSource('me'); if (!src) return;
+  src.setData({ type: 'FeatureCollection', features: shown ? [{ type: 'Feature', geometry: { type: 'Point', coordinates: shown.p }, properties: { icon: 'car-' + myCar, brg: shown.brg || 0 } }] : [] });
+}
+/* Poloha funguje jen na zabezpečené webové adrese (https://). Otevřený soubor ani náhled v jiné aplikaci nestačí. */
+function gpsBlockedReason() {
+  if (!window.isSecureContext || !/^(https:|http:\/\/(localhost|127\.0\.0\.1))/.test(location.href)) return 'Polohu jde zjistit jen na webové adrese začínající https://. Teď je mapa otevřená jako soubor nebo v náhledu, a tam ji prohlížeč nepovolí. Vyber zatím start ťuknutím do mapy.';
+  if (window.top !== window) return 'Mapa běží uvnitř jiné stránky, která polohu nepustí. Otevři ji přímo v prohlížeči.';
+  return null;
+}
+function startGps(cb) {
+  if (!navigator.geolocation) { toast('Tento prohlížeč neumí zjistit polohu.'); cb && cb(false); return; }
+  const why = gpsBlockedReason(); if (why) { toast(why, 8000); cb && cb(false); return; }
+  if (watchId !== null) { cb && cb(!!gps); return; }
+  let first = true;
+  watchId = navigator.geolocation.watchPosition(pos => {
+    const p = [pos.coords.longitude, pos.coords.latitude];
+    let brg = gps ? gps.brg : 0;
+    if (pos.coords.heading !== null && !isNaN(pos.coords.heading) && pos.coords.speed > 1) brg = pos.coords.heading;
+    else if (gps && dist(gps.p, p) > 6) brg = bearing(gps.p, p);
+    gps = { p, brg, speed: pos.coords.speed || 0, acc: pos.coords.accuracy, t: Date.now() };
+    if (nav.mode !== 'sim') { if (nav.mode === 'gps') onGpsFix(); else { shown = { p, brg }; updateMe(); } }
+    if (first) { first = false; cb && cb(true); }
+  }, err => {
+    if (first) { first = false; navigator.geolocation.clearWatch(watchId); watchId = null; cb && cb(false);
+      toast(err.code === 1 ? 'Poloha je zakázaná. Zkontroluj povolení polohy pro tuto stránku v prohlížeči i povolení polohy pro prohlížeč v nastavení telefonu (Aplikace → Chrome → Oprávnění → Poloha).' : err.code === 3 ? 'Poloha se nenačetla včas. Zkus to venku nebo zapni přesnou polohu v telefonu.' : 'Polohu se nepodařilo zjistit. Je v telefonu zapnutá poloha?', 8000); }
+  }, { enableHighAccuracy: true, maximumAge: 1000, timeout: 15000 });
+}
+$('bLocate').onclick = () => {
+  if (nav.mode) { nav.follow = true; nav.cam = null; return; }
+  startGps(ok => { if (ok && gps) map.flyTo({ center: gps.p, zoom: Math.max(map.getZoom(), 16), pitch: 55 }); });
+};
+
+/* ---------- hledání (Photon) ---------- */
+let searchAbort = null, searchT = null;
+async function search(q) {
+  q = q.trim(); const box = $('results'); if (q.length < 2) { box.style.display = 'none'; return; }
+  if (searchAbort) searchAbort.abort(); searchAbort = new AbortController();
+  try {
+    const c = map.getCenter();
+    const r = await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=6&lat=${c.lat.toFixed(3)}&lon=${c.lng.toFixed(3)}&bbox=12.0,48.5,18.9,51.1`, { signal: searchAbort.signal });
+    const j = await r.json(); box.innerHTML = '';
+    for (const f of j.features || []) {
+      const p = f.properties, title = p.name || [p.street, p.housenumber].filter(Boolean).join(' ') || p.city || 'Místo';
+      const sub = [p.name && p.street ? p.street + (p.housenumber ? ' ' + p.housenumber : '') : '', p.city !== title ? p.city : '', p.county].filter(Boolean).join(', ');
+      const b = document.createElement('button'); b.innerHTML = esc(title) + (sub ? `<small>${esc(sub)}</small>` : '');
+      b.onclick = () => { box.style.display = 'none'; $('q').value = title; $('q').blur(); pickPlace(f.geometry.coordinates, title, true); };
+      box.appendChild(b);
+    }
+    if (!box.children.length) box.innerHTML = '<button disabled>Nic jsem nenašel 🙈</button>';
+    box.style.display = 'block';
+  } catch (e) { if (e.name !== 'AbortError') toast('Hledání teď nefunguje, zkus to za chvíli.'); }
+}
+$('q').addEventListener('input', () => { clearTimeout(searchT); searchT = setTimeout(() => search($('q').value), 350); });
+$('q').addEventListener('keydown', e => { if (e.key === 'Enter') { clearTimeout(searchT); search($('q').value); } });
+$('qgo').onclick = () => search($('q').value);
+
+/* ---------- výběr místa a trasa ---------- */
+let startPt = null, goalPt = null;   // {p, name}; startPt null = moje poloha
+let route = null;                    // {path, steps[], dist, dur}
+function setPins() {
+  const f = [];
+  if (startPt) f.push({ type: 'Feature', geometry: { type: 'Point', coordinates: startPt.p }, properties: { icon: 'pin-start' } });
+  if (goalPt) f.push({ type: 'Feature', geometry: { type: 'Point', coordinates: goalPt.p }, properties: { icon: 'pin-goal' } });
+  map.getSource('pins') && map.getSource('pins').setData({ type: 'FeatureCollection', features: f });
+}
+function pickPlace(p, name, fly, text) {
+  if (nav.mode) return;
+  if (fly) map.flyTo({ center: p, zoom: Math.max(map.getZoom(), 15), pitch: 55 });
+  sheet(`<h2>${esc(name)}</h2><p id="placeText">${text ? esc(text) : ''}</p>
+    <div class="row"><button class="btn" id="sGo">🏁 Jet sem</button><button class="btn alt" id="sFrom">🚩 Vyjet odtud</button><button class="btn alt" id="sX">Zavřít</button></div>`);
+  $('sGo').onclick = () => { goalPt = { p, name }; setPins(); planRoute(); };
+  $('sFrom').onclick = () => { startPt = { p, name }; setPins(); if (goalPt) planRoute(); else { sheet(''); toast('Start je vybraný. Teď najdi nebo ťukni cíl.'); } };
+  $('sX').onclick = () => sheet('');
+}
+map.on('click', e => {
+  $('results').style.display = 'none';
+  if (nav.mode) return;
+  const hit = map.queryRenderedFeatures(e.point, { layers: ['poi'] })[0];
+  if (hit) {
+    const nm = hit.properties['name:cs'] || hit.properties.name, p = hit.geometry.coordinates;
+    pickPlace(p, nm, false, 'Hledám zajímavosti…'); wiki(nm);
+  } else pickPlace([e.lngLat.lng, e.lngLat.lat], 'Vybrané místo', false);
+});
+/* Krátký text z české Wikipedie; když článek neexistuje, zůstane jen název. */
+async function wiki(name) {
+  let t = '';
+  try { const r = await fetch('https://cs.wikipedia.org/api/rest_v1/page/summary/' + encodeURIComponent(name.replace(/ /g, '_'))); if (r.ok) { const j = await r.json(); if (j.type === 'standard') t = j.extract || ''; } } catch (e) {}
+  const el = $('placeText'); if (el) el.textContent = t;
+}
+
+async function fetchRoute(a, b) {
+  const r = await fetch(`https://router.project-osrm.org/route/v1/driving/${a[0].toFixed(6)},${a[1].toFixed(6)};${b[0].toFixed(6)},${b[1].toFixed(6)}?overview=full&geometries=geojson&steps=true`);
+  const j = await r.json(); if (j.code !== 'Ok' || !j.routes.length) throw new Error(j.code || 'bez trasy');
+  const rt = j.routes[0], steps = []; let acc = 0;
+  for (const s of rt.legs[0].steps) { steps.push({ at: acc, type: s.maneuver.type, mod: s.maneuver.modifier || '', exit: s.maneuver.exit, name: s.name || '', ref: s.ref || '', dist: s.distance, dur: s.duration }); acc += s.distance; }
+  const path = new Path(rt.geometry.coordinates);
+  const k = acc > 0 ? path.len / acc : 1; for (const s of steps) s.at *= k;      // srovnání měřítka kroků s délkou čáry
+  return { path, steps, dist: rt.distance, dur: rt.duration };
+}
+function showRoute() { map.getSource('route').setData(route ? { type: 'Feature', geometry: { type: 'LineString', coordinates: route.path.c }, properties: {} } : { type: 'FeatureCollection', features: [] }); }
+async function planRoute() {
+  if (!goalPt) return;
+  if (!startPt && !gps) {
+    sheet('<h2>Hledám, kde jsi…</h2>');
+    return startGps(ok => { if (ok) planRoute(); else { sheet(''); toast('Nevím, kde jsi. Ťukni do mapy a zvol „Vyjet odtud".', 5000); } });
+  }
+  const from = startPt ? startPt.p : gps.p;
+  sheet('<h2>Počítám cestu… 🧮</h2>');
+  try { route = await fetchRoute(from, goalPt.p); }
+  catch (e) { sheet(''); toast('Cestu se nepodařilo najít. Zkus jiné místo.'); return; }
+  showRoute();
+  const b = new maplibregl.LngLatBounds(); for (const c of route.path.c) b.extend(c);
+  map.fitBounds(b, { padding: { top: 110, bottom: 220, left: 50, right: 80 }, pitch: 0, bearing: 0 });
+  sheet(`<h2>${esc(goalPt.name)}</h2><div class="big">${fmtDist(route.dist)} · ${fmtTime(route.dur)}</div>
+    <div class="row">${startPt ? '' : '<button class="btn" id="rGo">🚗 Jedeme!</button>'}<button class="btn ${startPt ? '' : 'alt'}" id="rSim">🎬 Ukázková jízda</button><button class="btn alt" id="rX">Zrušit</button></div>`);
+  if ($('rGo')) $('rGo').onclick = () => startNav('gps');
+  $('rSim').onclick = () => startNav('sim');
+  $('rX').onclick = clearRoute;
+}
+function clearRoute() { route = null; goalPt = null; startPt = null; setPins(); showRoute(); sheet(''); }
+
+/* ---------- navigace ---------- */
+const nav = { mode: null, along: 0, idx: 0, step: 1, said: {}, follow: true, off: 0, simSpeed: 1, rerouting: false, target: 0, v: 0, cam: null };
+const ARROWS = { 'left': '⬅', 'right': '➡', 'slight left': '↖', 'slight right': '↗', 'sharp left': '↩', 'sharp right': '↪', 'straight': '⬆', 'uturn': '⤵' };
+const SIDE = { 'left': 'vlevo', 'right': 'vpravo', 'slight left': 'mírně vlevo', 'slight right': 'mírně vpravo', 'sharp left': 'ostře vlevo', 'sharp right': 'ostře vpravo', 'straight': 'rovně', 'uturn': 'zpátky' };
+function stepText(s) {
+  const side = SIDE[s.mod] || '', onto = s.name ? ` na ${s.name}` : (s.ref ? ` na ${s.ref}` : '');
+  switch (s.type) {
+    case 'arrive': return 'Jsi v cíli';
+    case 'roundabout': case 'rotary': return `Na kruhovém objezdu vyjeď ${s.exit || 1}. výjezdem`;
+    case 'roundabout turn': return `Na malém kruháči jeď ${side}`;
+    case 'exit roundabout': case 'exit rotary': return 'Vyjeď z kruhového objezdu';
+    case 'merge': return `Zařaď se ${side}`;
+    case 'on ramp': return `Najeď ${side} na nájezd`;
+    case 'off ramp': return `Sjeď ${side} na výjezd`;
+    case 'fork': return `Na rozdvojce se drž ${side}`;
+    case 'end of road': return `Na konci silnice odboč ${side}${onto}`;
+    case 'continue': case 'new name': return s.mod === 'straight' || !side ? `Pokračuj rovně${onto}` : `Jeď ${side}${onto}`;
+    case 'turn': return s.mod === 'uturn' ? 'Otoč se' : s.mod === 'straight' ? `Jeď rovně${onto}` : `Odboč ${side}${onto}`;
+    default: return side ? `Jeď ${side}${onto}` : `Pokračuj${onto}`;
+  }
+}
+
+/* ---------- postavičky, hlasy a hlášky ----------
+   Hlášky se snadno přidávají: stačí dopsat větu do příslušného seznamu.
+   {t} = pokyn navigace, {n} = název místa. */
+const lastPick = new Map();
+/* náhodný výběr, který neopakuje stejnou větu dvakrát po sobě */
+const pick = a => { let x, n = 0; do x = a[(Math.random() * a.length) | 0]; while (a.length > 1 && x === lastPick.get(a) && ++n < 8); lastPick.set(a, x); return x; };
+const CHARS = [
+  { id: 'nav', name: 'Navigátor', face: '🗺️', pitch: 1, rate: 1.05,
+    turn: ['{t}'], now: ['{t}, teď'], start: ['Jedeme! Připoutat a vyrážíme.'], arrive: ['Jsme v cíli. Hezký výlet!'], reroute: ['Hledám novou cestu.'],
+    fun: {} },
+  { id: 'skret', name: 'Skřet', face: '👺', pitch: 0.45, rate: 1.2,
+    turn: ['{t}, hehehe!', 'Hrrr, {t}!', '{t}, a nekoukej tak!', '{t}. Skřet ví všechno!'], now: ['{t}, honem honem!', 'Teď! {t}! Hehe.'],
+    start: ['Hehehe, jedeme na lup! Teda na výlet.', 'Skřet řídí, vy se jen vezete! Hehe.'],
+    arrive: ['Hehe, jsme tu! Kde je poklad?', 'Cíl! Skřet je nejlepší navigátor na světě!'], reroute: ['Ajajaj, ztratili jsme se! Skřet hledá jinou cestu, hrrr.'],
+    fun: { forest: ['Ten les je můj domov! Tam bydlí moji bratranci.', 'V tom lese mám schovaný poklad. Pšt, nikomu to neříkej!'], castle: ['{n}! Tam jsem kdysi ukradl rytíři ponožku. Hehe.'], idle: ['Mám hlad. Nemáte rohlík? Nebo šneka?', 'Kdo se první zasměje, je kyselá okurka!'] } },
+  { id: 'princ', name: 'Princezna', face: '👸', pitch: 1.75, rate: 1.0,
+    turn: ['Prosím pěkně, {t}.', '{t}, můj milý kočí.', '{t}, děkuji vám.'], now: ['{t}, teď prosím!', 'A teď, {t}!'],
+    start: ['Kočáre, vyjeď! Jedeme na výlet.', 'Krásný den na projížďku královstvím!'],
+    arrive: ['Jsme tu! To byla královská jízda.', 'Cíl! Všem vám uděluji řád statečného cestovatele.'], reroute: ['Ach jo, jinudy, prosím. Hledám novou cestu.'],
+    fun: { castle: ['Podívejte, {n}! Možná tam bydlí moje sestřenice.', '{n}! Doufám, že tam mají pořádné hostiny.'], water: ['Voda! Nebydlí tam žabí princ?'], idle: ['Kdo z vás umí zazpívat písničku? Já poslouchám!', 'Až budu královnou, všechny silnice budou růžové.'] } },
+  { id: 'robot', name: 'Robot', face: '🤖', pitch: 0.7, rate: 0.9,
+    turn: ['Bip bup. {t}.', 'Výpočet dokončen. {t}.', 'Příkaz: {t}.'], now: ['Bip! {t}! Teď!', 'Provádím manévr. {t}.'],
+    start: ['Systémy zapnuty. Baterie plná. Jedeme.', 'Bip bup. Navigace spuštěna.'],
+    arrive: ['Cíl dosažen. Mise splněna. Bip bup.', 'Jsme v cíli. Zaznamenávám radost. Sto procent.'], reroute: ['Chyba. Chyba. Přepočítávám trasu.'],
+    fun: { motorway: ['Rychlost zvýšena. Turbo režim aktivován.'], train: ['Detekován vlak. Vlak je můj kamarád.'], idle: ['Analýza: na zadním sedadle je sto procent legrace.', 'Robot neumí kýchat. Bip. Atchí. Nepovedlo se.'] } },
+  { id: 'pirat', name: 'Pirát', face: '🏴‍☠️', pitch: 0.75, rate: 0.95,
+    turn: ['Arrr! {t}!', '{t}, námořníci!', 'Kormidlo! {t}!'], now: ['Teď! {t}! Arrr!', '{t}, nebo půjdete po prkně!'],
+    start: ['Zvednout kotvy! Vyplouváme!', 'Arrr, posádko! Mapa pokladů ukazuje tímhle směrem!'],
+    arrive: ['Země na obzoru! Jsme v cíli, arrr!', 'Přistáli jsme! Teď hledat poklad.'], reroute: ['Bouře nás odnesla z kurzu! Měním směr!'],
+    fun: { water: ['Voda! Tady by se dalo plout! Arrr!', 'Vidím vodu. Kde je moje loď?'], forest: ['V tom lese je určitě zakopaný poklad!'], idle: ['Kdo uvidí první červené auto, dostane zlaťák!'] } },
+  { id: 'drak', name: 'Drak', face: '🐉', pitch: 0.2, rate: 0.85,
+    turn: ['Chrrr, {t}.', '{t}, nebo vás sežeru! Haha, dělám si legraci.', '{t}. Drak to tak chce.'], now: ['Teď! {t}! Chrrr!', '{t}! Uááá!'],
+    start: ['Rozpaluji motory. Fuuu! Jedeme!', 'Drak se probudil. Letíme!'],
+    arrive: ['Doletěli jsme! Drak jde spát. Chrrr.', 'Cíl! A kde je moje princezna na svačinu? Haha.'], reroute: ['Grrr! Musíme jinudy. Drak se nikdy neztratí. Skoro nikdy.'],
+    fun: { castle: ['{n}! Tam jsem kdysi bydlel. Byla tam zima.'], forest: ['Ten les bych mohl zapálit. Ale neudělám to, stromy jsou kamarádi.'], idle: ['Mám v břiše oheň. A taky trochu hlad.'] } }
+];
+/* Společné hlášky pro všechny postavičky. */
+const FUN = {
+  forest: ['To je hustý les. Tam určitě straší!', 'Uuuu, tmavý les. Kdo tam asi bydlí? Medvěd? Nebo hejkal?', 'Pozor, v lese se schovávají skřítci!', 'Kolik stromů myslíte, že v tom lese je? Milion?'],
+  castle: ['Podívejte, {n}! Kdo tam asi bydlel?', '{n}! Dáme si tam někdy výlet?', 'Vidím {n}. Mají tam drak, nebo strašidlo?'],
+  water: ['Voda! Kdo ví, jestli tam plavou ryby?', 'Pozor, ať nespadneme do vody! Žblunk!', 'Tam bydlí vodník. Má mokrý kabát.'],
+  train: ['Pozor, vlak! Kdo ho zamává?', 'Tůůů tůůů! Vidíte vlak?'],
+  motorway: ['Jedeme po dálnici. Rychle jako raketa!', 'Dálnice! Tady pozor na závodníky.'],
+  construction: ['Staveniště! Bagry tu kopou novou silnici.', 'Pozor, dělníci! Tady se staví.'],
+  cable: ['Lanovka! Kdo by se svezl nahoru?', 'Vidím lanovku. Lyžaři jedou na kopec!'],
+  ski: ['Lyžaři! Kdo z vás umí pluh?', 'Sjezdovka! Kdo by sjel dolů nejrychleji?', 'Podívejte, lyžaři kreslí do sněhu obloučky!', 'Kdo spadne, musí postavit sněhuláka!'],
+  airport: ['Letiště! Možná přistane letadlo.', 'Kdo chce letět na dovolenou?'],
+  town: ['Jsme ve městě. Tolik domů!', 'Kolik lidí asi bydlí v tom městě?'],
+  idle: ['Hra! Kdo první uvidí modré auto?', 'Hádanka: má čtyři kola a jezdí. Co je to? No přece my!', 'Kdo vydrží nejdéle mlčet? Začínáme teď!', 'Hra! Počítejte, kolik uvidíte krav.', 'Hádanka: co má zuby, ale nekouše? Hřeben!', 'Víte, že šnek by sem jel celý rok?', 'Kdo první uvidí kostel, vyhrává!']
+};
+let charId = store.get('char', 'nav'); if (!CHARS.some(c => c.id === charId)) charId = 'nav';
+let funLevel = +store.get('fun', '1'), muted = store.get('mute', '0') === '1';
+const ch = () => CHARS.find(c => c.id === charId);
+let csVoice = null;
+function loadVoices() { try { const v = speechSynthesis.getVoices(); csVoice = v.find(x => /^cs/i.test(x.lang)) || null; } catch (e) {} }
+if ('speechSynthesis' in window) { loadVoices(); speechSynthesis.onvoiceschanged = loadVoices; }
+let bubbleT;
+function bubble(t) { const b = $('bubble'); b.querySelector('.face').textContent = ch().face; b.querySelector('.txt').textContent = t; b.classList.add('on'); clearTimeout(bubbleT); bubbleT = setTimeout(() => b.classList.remove('on'), Math.max(3500, t.length * 80)); }
+let lastSpeak = 0;
+/* prio: 2 = pokyn navigace (přeruší vše), 1 = hláška (jen když je ticho) */
+function say(t, prio = 2, show = prio === 1) {
+  if (prio === 1 && 'speechSynthesis' in window && speechSynthesis.speaking) return false;
+  if (show) bubble(t);
+  lastSpeak = performance.now();
+  if (muted) return true;
+  try {
+    if (!('speechSynthesis' in window)) return true;
+    const c = ch(), u = new SpeechSynthesisUtterance(t); u.lang = 'cs-CZ'; if (csVoice) u.voice = csVoice;
+    u.pitch = c.pitch; u.rate = c.rate;
+    if (prio === 2) speechSynthesis.cancel(); speechSynthesis.speak(u);
+  } catch (e) {}
+  return true;
+}
+const fill = (tpl, o) => tpl.replace('{t}', o.t || '').replace('{n}', o.n || '');
+function charLine(kind, o = {}) { if (kind === 'turn' && Math.random() < 0.5) return o.t; return fill(pick(ch()[kind]), o); }
+function funLine(ctx, o = {}) { const own = (ch().fun || {})[ctx] || [], all = own.concat(own, FUN[ctx] || []); return all.length ? fill(pick(all), o) : null; }
+
+function openVoices() {
+  const box = $('vlist'); box.innerHTML = '';
+  for (const c of CHARS) {
+    const b = document.createElement('button'); if (c.id === charId) b.className = 'on';
+    b.innerHTML = `<b>${c.face}</b>${esc(c.name)}`;
+    b.onclick = () => { charId = c.id; store.set('char', charId); $('bVoice').textContent = c.face; openVoices(); say(pick(c.start), 2, true); };
+    box.appendChild(b);
+  }
+  for (const b of $('vfun').children) b.classList.toggle('on', +b.dataset.f === funLevel);
+  for (const b of $('vmute').children) b.classList.toggle('on', (b.dataset.m === '1') === muted);
+  $('voices').style.display = 'grid';
+}
+$('bVoice').textContent = ch().face;
+$('bVoice').onclick = openVoices;
+$('vOk').onclick = () => $('voices').style.display = 'none';
+$('voices').onclick = e => { if (e.target.id === 'voices') $('voices').style.display = 'none'; };
+for (const b of $('vfun').children) b.onclick = () => { funLevel = +b.dataset.f; store.set('fun', funLevel); openVoices(); };
+for (const b of $('vmute').children) b.onclick = () => { muted = b.dataset.m === '1'; store.set('mute', muted ? '1' : '0'); if (muted) try { speechSynthesis.cancel(); } catch (e) {} openVoices(); };
+
+/* Co je kolem autíčka? Rozhlíží se po vykreslené mapě kolem jeho polohy. */
+const funState = { next: 0, used: {}, seen: new Set() };
+function lookAround() {
+  if (!shown) return [];
+  const pt = map.project(shown.p), box = r => [[pt.x - r, pt.y - r], [pt.x + r, pt.y + r]], q = (r, layers) => map.queryRenderedFeatures(box(r), { layers: layers.filter(l => map.getLayer(l)) });
+  const out = [];
+  const poi = q(170, ['poi']).filter(f => f.properties.class === 'castle' || f.properties.class === 'monument' || f.properties.class === 'zoo');
+  for (const f of poi) { const n = f.properties['name:cs'] || f.properties.name; if (n && !funState.seen.has(n)) { out.push({ ctx: 'castle', n, key: n }); break; } }
+  if (q(90, ['build-line']).length) out.push({ ctx: 'construction' });
+  if (season === 'winter' && q(170, ['pistes']).length) out.push({ ctx: 'ski' });
+  if (q(150, ['cable']).length) out.push({ ctx: 'cable' });
+  if (q(150, ['aero-line']).length) out.push({ ctx: 'airport' });
+  if (life.trains.length && q(140, ['rail']).length) out.push({ ctx: 'train' });
+  if (q(10, ['road-motorway']).length) out.push({ ctx: 'motorway' });
+  if (q(110, ['water']).length) out.push({ ctx: 'water' });
+  let wood = 0; for (const [dx, dy] of [[-60, 0], [60, 0], [0, -60], [0, 60], [-50, -50], [50, 50]]) if (map.queryRenderedFeatures([pt.x + dx, pt.y + dy], { layers: ['lc-wood'] }).length) wood++;
+  if (wood >= 4) out.push({ ctx: 'forest' });
+  if (q(80, ['buildings']).length > 25) out.push({ ctx: 'town' });
+  return out;
+}
+/* Občas prohodí něco legračního – nikdy těsně před odbočkou. */
+function funTick(now, distToTurn) {
+  if (!funLevel || !nav.mode || now < funState.next || distToTurn < 350 || now - lastSpeak < 6000) return;
+  const gap = funLevel === 2 ? 20000 : 50000;
+  funState.next = now + 4000;
+  const cool = funLevel === 2 ? 70000 : 150000;
+  const cand = lookAround().filter(c => now > (funState.used[c.key || c.ctx] || 0));
+  let c = cand[0];
+  if (!c && now - (funState.lastFun || 0) > gap * 2.2) c = { ctx: 'idle' };
+  if (!c || now - (funState.lastFun || 0) < gap) return;
+  const line = funLine(c.ctx, { n: c.n }); if (!line) return;
+  if (say(line, 1)) { funState.used[c.key || c.ctx] = now + cool; if (c.n) funState.seen.add(c.n); funState.lastFun = now; }
+}
+let wakeLock = null;
+async function keepAwake(on) { try { if (on && 'wakeLock' in navigator) wakeLock = await navigator.wakeLock.request('screen'); else if (wakeLock) { await wakeLock.release(); wakeLock = null; } } catch (e) {} }
+document.addEventListener('visibilitychange', () => { if (nav.mode && document.visibilityState === 'visible') keepAwake(true); });
+
+function startNav(mode) {
+  if (!route) return;
+  Object.assign(nav, { mode, along: 0, idx: 0, step: 1, said: {}, follow: true, off: 0, rerouting: false });
+  sheet(''); $('top').style.display = 'none'; $('nav').style.display = 'block';
+  $('navSpeed').style.display = mode === 'sim' ? '' : 'none'; nav.simSpeed = 1; $('navSpeed').textContent = '▶ 1×';
+  keepAwake(true); funState.next = performance.now() + 15000; funState.lastFun = performance.now(); funState.seen.clear(); say(charLine('start'), 2, true);
+  nav.target = 0; nav.v = 0; nav.cam = null; advance(0); if (mode === 'gps') onGpsFix();
+}
+function stopNav(arrived) {
+  nav.mode = null; $('nav').style.display = 'none'; $('top').style.display = ''; keepAwake(false);
+  if (gps) shown = { p: gps.p, brg: gps.brg }; updateMe();
+  if (arrived) { const n = goalPt ? goalPt.name : 'cíl'; clearRoute(); sheet(`<h2>🎉 Jsme tady!</h2><p>${esc(n)}</p><div class="row"><button class="btn" id="aX">Hurá</button></div>`); $('aX').onclick = () => sheet(''); }
+  else if (route) planRouteSheetOnly();
+  map.easeTo({ pitch: 50, zoom: Math.min(map.getZoom(), 15.5), padding: { top: 0, bottom: 0, left: 0, right: 0 } });
+}
+function planRouteSheetOnly() { clearRoute(); }
+$('navStop').onclick = () => stopNav(false);
+$('navSpeed').onclick = () => { nav.simSpeed = nav.simSpeed === 1 ? 4 : nav.simSpeed === 4 ? 12 : 1; $('navSpeed').textContent = '▶ ' + nav.simSpeed + '×'; };
+map.on('dragstart', () => { if (nav.mode) { nav.follow = false; toast('Ťukni na 📍 a mapa tě zase bude sledovat.'); } });
+
+/* Nová poloha z GPS během navigace: přichytit na trasu, hlídat sjetí z cesty. */
+function onGpsFix() {
+  if (!route || !gps || nav.rerouting) return;
+  let pr = route.path.project(gps.p, nav.idx - 5, nav.idx + 60);
+  if (pr.d > 60) pr = route.path.project(gps.p);
+  if (pr.d > Math.max(50, gps.acc || 0)) {
+    shown = { p: gps.p, brg: gps.brg }; updateMe();
+    if (++nav.off >= 3) reroute();
+    return;
+  }
+  nav.off = 0; nav.idx = pr.i; nav.target = pr.along; nav.v = Math.max(gps.speed || 0, 3);
+}
+async function reroute() {
+  nav.rerouting = true; say(charLine('reroute'), 2, true);
+  try { route = await fetchRoute(gps.p, goalPt.p); showRoute(); Object.assign(nav, { along: 0, idx: 0, step: 1, said: {}, off: 0, target: 0 }); }
+  catch (e) { toast('Novou cestu se nepodařilo najít.'); nav.off = 0; }
+  nav.rerouting = false;
+}
+/* Posun po trase na vzdálenost `along` – společné pro GPS i ukázkovou jízdu. */
+function advance(along) {
+  nav.along = along;
+  const pos = route.path.at(along); nav.idx = pos.i;
+  shown = { p: pos.p, brg: pos.brg }; updateMe();
+  const S = route.steps;
+  while (nav.step < S.length - 1 && S[nav.step].at < along - 12) nav.step++;
+  const s = S[nav.step] || S[S.length - 1], d = Math.max(0, s.at - along), remain = route.path.len - along;
+  $('navArrow').textContent = s.type === 'arrive' ? '🏁' : /roundabout|rotary/.test(s.type) ? '🔄' : (ARROWS[s.mod] || '⬆');
+  $('navDist').textContent = fmtDist(d); $('navText').textContent = stepText(s);
+  $('navRemain').textContent = `Zbývá ${fmtDist(remain)} · ${fmtTime(route.dur * remain / route.path.len)}`;
+  const key = nav.step, said = nav.said[key] || 0, txt = stepText(s);
+  const low = txt.charAt(0).toLowerCase() + txt.slice(1), spoken = m => m.replace(' m', ' metrů').replace(',', ' celá ');
+  if (d < 40 && said < 3) { nav.said[key] = 3; if (s.type !== 'arrive') say(charLine('now', { t: txt })); }
+  else if (d < 250 && d >= 40 && said < 2) { nav.said[key] = 2; say(charLine('turn', { t: `Za ${spoken(fmtDist(d))} ${low}` })); }
+  else if (d < 1200 && d > 600 && said < 1) { nav.said[key] = 1; say(`Za ${d > 950 ? 'kilometr' : spoken(fmtDist(d))} ${low}`); }
+  if (remain < 25) { say(charLine('arrive'), 2, true); stopNav(true); return; }
+  funTick(performance.now(), d);
+}
+/* Rychlost ukázkové jízdy podle aktuálního úseku trasy. */
+function simSpeedAt(along) { const s = route.steps[Math.max(0, nav.step - 1)]; const v = s && s.dur > 0 ? s.dist / s.dur : 12; return Math.max(6, Math.min(36, v)); }
+
+/* ---------- živý svět: auta, vlaky, lanovky, letadla ---------- */
+const life = { cars: [], trains: [], cables: [], plane: null, nextScan: 0, nextPlane: 8000, roads: [], rails: [], runways: [], ends: new Map(), weight: 0 };
+/* Hustota a rychlost provozu podle druhu silnice (rychlost je zrychlená pro efekt). */
+const ROAD = { motorway: { w: 14, v: 34, off: 4.5 }, trunk: { w: 10, v: 28, off: 4 }, primary: { w: 7, v: 20, off: 3.5 }, secondary: { w: 4, v: 16, off: 3 }, tertiary: { w: 2, v: 13, off: 2.6 }, minor: { w: 0.5, v: 9, off: 2.2 } };
+const endKey = p => p[0].toFixed(4) + ',' + p[1].toFixed(4);
+function lineParts(f) { const g = f.geometry; return g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : []; }
+function scanWorld() {
+  life.roads = []; life.rails = []; life.runways = []; const cables = [];
+  if (map.getZoom() < 13 || !map.isSourceLoaded('omt')) return;
+  const b = map.getBounds(), inView = c => c[0] > b.getWest() && c[0] < b.getEast() && c[1] > b.getSouth() && c[1] < b.getNorth();
+  const seen = new Set();
+  for (const f of map.querySourceFeatures('omt', { sourceLayer: 'transportation' })) {
+    const cl = f.properties.class; if (!cl || f.properties.brunnel === 'tunnel') continue;
+    const kind = cl === 'aerialway' ? 'cable' : cl === 'rail' ? 'rail' : /^(motorway|trunk|primary|secondary|tertiary|minor)$/.test(cl) ? 'road' : null;
+    if (!kind) continue;
+    for (const c of lineParts(f)) {
+      if (c.length < 2 || !(inView(c[0]) || inView(c[c.length - 1]) || inView(c[c.length >> 1]))) continue;
+      const k = kind + c[0][0].toFixed(5) + c[0][1].toFixed(5) + c.length; if (seen.has(k)) continue; seen.add(k);
+      if (kind === 'road') { let cc = c; if (f.properties.oneway === -1) cc = c.slice().reverse(); life.roads.push({ c: cc, cls: cl, oneway: f.properties.oneway === 1 || f.properties.oneway === -1 }); }
+      else if (kind === 'rail') { if (!f.properties.service) life.rails.push({ c }); }
+      else cables.push({ c, sub: f.properties.subclass || '' });
+    }
+  }
+  for (const f of map.querySourceFeatures('omt', { sourceLayer: 'aeroway' })) if (f.properties.class === 'runway') for (const c of lineParts(f)) if (c.length >= 2 && inView(c[c.length >> 1])) life.runways.push(c);
+  life.cables = [];
+  for (const { c, sub } of cables) {
+    const key = sub + endKey(c[0]) + endKey(c[c.length - 1]);
+    if (!liftCache.has(key) || !liftCache.get(key).sure) liftCache.set(key, makeLift(c, sub));   // bez výšek terénu zkusíme směr znovu později
+    const L = liftCache.get(key); if (L && L.path.len > 80) life.cables.push(L);
+  }
+  updatePistes();
+  /* rejstřík konců silnic, aby auta mohla plynule pokračovat na další úsek */
+  life.ends = new Map(); life.weight = 0;
+  for (const r of life.roads) {
+    r.path = new Path(r.c); r.w = ROAD[r.cls].w * Math.min(r.path.len, 600) / 100; life.weight += r.w;
+    for (const [atStart, p] of [[true, r.c[0]], [false, r.c[r.c.length - 1]]]) { const k = endKey(p); if (!life.ends.has(k)) life.ends.set(k, []); life.ends.get(k).push({ r, atStart }); }
+  }
+}
+function pickRoad() {
+  let x = Math.random() * life.weight;
+  for (const r of life.roads) { x -= r.w; if (x <= 0) return r; }
+  return life.roads[life.roads.length - 1];
+}
+function carOn(r, forward, d) {
+  const sp = ROAD[r.cls].v * (0.8 + Math.random() * 0.4);
+  return { r, path: r.path, d: d !== undefined ? d : forward ? 0 : r.path.len, v: forward ? sp : -sp, off: ROAD[r.cls].off, icon: 'tr-' + ((Math.random() * TRAFFIC.length) | 0), hops: 0 };
+}
+/* Auto dojelo na konec úseku: zkusí navázat na sousední silnici, raději stejně velkou. */
+function continueCar(a) {
+  const end = a.v > 0 ? a.path.c[a.path.c.length - 1] : a.path.c[0], opts = (life.ends.get(endKey(end)) || []).filter(o => o.r !== a.r && (o.atStart || !o.r.oneway));
+  if (!opts.length) return false;
+  let tot = 0; for (const o of opts) tot += (o.w2 = ROAD[o.r.cls].w + (o.r.cls === a.r.cls ? 8 : 0));
+  let x = Math.random() * tot, o = opts[0]; for (const k of opts) { x -= k.w2; if (x <= 0) { o = k; break; } }
+  const sp = Math.abs(a.v) * 0.7 + ROAD[o.r.cls].v * 0.3;
+  a.r = o.r; a.path = o.r.path; a.off = ROAD[o.r.cls].off; a.d = o.atStart ? 0 : a.path.len; a.v = o.atStart ? sp : -sp;
+  return true;
+}
+/* posun bodu o m metrů kolmo vpravo od směru jízdy (auta jedou v pravém pruhu) */
+function rightOf(p, brg, m) { const b = (brg + 90) * rad; return [p[0] + Math.sin(b) * m / (111320 * Math.cos(p[1] * rad)), p[1] + Math.cos(b) * m / 110540]; }
+/* ---------- vleky, lanovky a sjezdovky ----------
+   Dlaždice znají vleky a lanovky, ale ne sjezdovky. Sjezdovku proto
+   vymyslíme: vede vedle vleku shora dolů a vyhýbá se lesu. */
+const liftCache = new Map();
+const DRAG = /^(drag_lift|t-bar|j-bar|platter|rope_tow|magic_carpet)$/;
+function elevAt(p) { try { const e = map.queryTerrainElevation(p); return e === null ? null : e; } catch (e) { return null; } }
+function makeLift(c, sub) {
+  let cc = c; const e0 = elevAt(c[0]), e1 = elevAt(c[c.length - 1]);
+  if (e0 !== null && e1 !== null && e0 > e1) cc = c.slice().reverse();       // vždy zdola nahoru
+  const path = new Path(cc), kind = DRAG.test(sub) ? 'drag' : /chair/.test(sub) ? 'chair' : 'cabin';
+  const L = { path, kind, sub, pistes: null, sure: e0 !== null && e1 !== null };
+  return L;
+}
+function seeded(str) { let h = 2166136261; for (let i = 0; i < str.length; i++) h = Math.imul(h ^ str.charCodeAt(i), 16777619); return () => ((h = Math.imul(h ^ (h >>> 15), 2246822507) ^ Math.imul(h ^ (h >>> 13), 3266489909)) >>> 0) / 4294967296; }
+/* Sjezdovka: z horní stanice dolů, bokem od vleku o `side` metrů. */
+function pisteLine(L, side) {
+  const P = L.path, pts = [], n = Math.max(8, Math.round(P.len / 15));
+  for (let k = 0; k <= n; k++) {
+    const u = 1 - k / n, q = P.at(u * P.len), taper = Math.pow(Math.sin(Math.PI * Math.min(1, Math.max(0, (u * 1.08 - 0.04)))), 0.55);
+    const bend = Math.sin(k / n * Math.PI * 2.2) * Math.abs(side) * 0.18;
+    pts.push(rightOf(q.p, q.brg, (side + Math.sign(side) * bend) * taper));
+  }
+  return pts;
+}
+function woodScore(pts) {
+  let w = 0;
+  for (let k = 2; k < pts.length - 2; k += Math.max(1, (pts.length / 7) | 0)) { const sp = map.project(pts[k]); if (map.queryRenderedFeatures([sp.x, sp.y], { layers: ['lc-wood'] }).length) w++; }
+  return w;
+}
+function buildPistes(L) {
+  const rnd = seeded(endKey(L.path.c[0]) + L.sub), out = [];
+  const cands = [];
+  for (const m of [45, 80, 125, 170]) for (const sgn of [1, -1]) { const pts = pisteLine(L, m * sgn); cands.push({ pts, side: m * sgn, w: woodScore(pts) + m / 400 + rnd() * 0.3 }); }
+  cands.sort((a, b) => a.w - b.w);
+  out.push(cands[0]);
+  const other = cands.find(c => Math.sign(c.side) !== Math.sign(cands[0].side) && c.w < 2.5);
+  if (other && L.path.len > 400) out.push(other);
+  return out.map(c => {
+    const path = new Path(c.pts), n = Math.min(14, Math.max(2, Math.round(path.len / 55))), skiers = [];
+    for (let k = 0; k < n; k++) skiers.push({ ph: rnd() * path.len, v: 7 + rnd() * 7, amp: 5 + rnd() * 9, per: 45 + rnd() * 45, off: (rnd() - 0.5) * 10, col: (rnd() * SKI_COLORS.length) | 0, pause: rnd() < 0.15 });
+    return { path, skiers };
+  });
+}
+/* Skutečné sjezdovky z OpenStreetMap (služba Overpass), načítané po čtvercích 0,1°. */
+const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
+const real = { cells: new Map(), ways: new Map() };     // cells: klíč → 'pending' | 'done' | {failedAt}
+const cellKey = (x, y) => x + ':' + y;
+async function fetchCell(x, y) {
+  const k = cellKey(x, y); real.cells.set(k, 'pending');
+  const s = (y / 10).toFixed(1), w = (x / 10).toFixed(1), n = ((y + 1) / 10).toFixed(1), e = ((x + 1) / 10).toFixed(1);
+  const q = `[out:json][timeout:25];way["piste:type"="downhill"](${s},${w},${n},${e});out geom tags;`;
+  for (const ep of OVERPASS) {
+    try {
+      const r = await fetch(ep, { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
+      if (!r.ok) continue;
+      const j = await r.json();
+      for (const el of j.elements || []) {
+        if (real.ways.has(el.id) || !el.geometry || el.geometry.length < 2) continue;
+        const c = el.geometry.map(g => [g.lon, g.lat]), t = el.tags || {};
+        const closed = c.length > 3 && c[0][0] === c[c.length - 1][0] && c[0][1] === c[c.length - 1][1];
+        real.ways.set(el.id, { c, diff: t['piste:difficulty'] || '', name: t['piste:name'] || t.name || '', area: closed && t.area !== 'no', path: null, skiers: null });
+      }
+      real.cells.set(k, 'done'); updatePistes(); return;
+    } catch (e) {}
+  }
+  real.cells.set(k, { failedAt: performance.now() }); updatePistes();
+}
+/* Stav čtverce s daným bodem: 'done', 'pending', 'failed' nebo undefined. */
+function cellState(p) { const v = real.cells.get(cellKey(Math.floor(p[0] * 10), Math.floor(p[1] * 10))); return v && v.failedAt ? 'failed' : v; }
+function loadRealPistes() {
+  if (season !== 'winter' || map.getZoom() < 12) return;
+  const b = map.getBounds(), x0 = Math.floor(b.getWest() * 10), x1 = Math.floor(b.getEast() * 10), y0 = Math.floor(b.getSouth() * 10), y1 = Math.floor(b.getNorth() * 10);
+  if ((x1 - x0 + 1) * (y1 - y0 + 1) > 6) return;
+  for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) {
+    const v = real.cells.get(cellKey(x, y));
+    if (!v || (v.failedAt && performance.now() - v.failedAt > 120000)) fetchCell(x, y);
+  }
+}
+/* Skutečná sjezdovka: cesta vždy shora dolů a lyžaři na ní. */
+function prepRealWay(w) {
+  if (w.path) return;
+  let c = w.c; const e0 = elevAt(c[0]), e1 = elevAt(c[c.length - 1]);
+  if (e0 !== null && e1 !== null && e1 > e0) c = c.slice().reverse();
+  w.path = new Path(c);
+  const rnd = seeded('w' + w.c[0][0] + w.c[0][1]), n = Math.min(10, Math.max(1, Math.round(w.path.len / 70))); w.skiers = [];
+  for (let k = 0; k < n; k++) w.skiers.push({ ph: rnd() * w.path.len, v: 7 + rnd() * 7, amp: 4 + rnd() * 8, per: 45 + rnd() * 45, off: (rnd() - 0.5) * 8, col: (rnd() * SKI_COLORS.length) | 0 });
+}
+/* Má vlek poblíž skutečnou sjezdovku? Pak mu žádnou nevymýšlíme. */
+function liftHasReal(L) {
+  const a = L.path.c[0], b = L.path.c[L.path.c.length - 1];
+  for (const w of real.ways.values()) { if (w.area) continue; for (const v of w.c) if (dist(v, a) < 250 || dist(v, b) < 250) return true; }
+  return false;
+}
+function updatePistes() {
+  const winter = season === 'winter', f = [];
+  if (winter) {
+    loadRealPistes();
+    for (const w of real.ways.values()) f.push({ type: 'Feature', geometry: w.area ? { type: 'Polygon', coordinates: [w.c] } : { type: 'LineString', coordinates: w.c }, properties: { diff: w.diff } });
+    for (const L of life.cables) {
+      if (L.kind === 'cabin' && L.path.len > 2500) continue;             // dlouhé kabinkové lanovky nechme bez sjezdovky
+      const st = cellState(L.path.c[0]);
+      if (st === 'pending' || st === undefined) continue;                // počkáme, jestli nepřijdou skutečné
+      if (L.real === undefined || (st === 'done' && L.realChecked !== real.ways.size)) { L.real = liftHasReal(L); L.realChecked = real.ways.size; }
+      if (L.real) { L.pistes = null; continue; }
+      if (!L.pistes && map.getZoom() >= 13) L.pistes = buildPistes(L);
+      if (L.pistes) for (const p of L.pistes) f.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: p.path.c }, properties: {} });
+    }
+  }
+  const src = map.getSource('pistes'); src && src.setData({ type: 'FeatureCollection', features: f });
+}
+/* Kreslení všeho, co jezdí po lanech a po sjezdovkách. */
+function liftFeatures(t, feats) {
+  const winter = season === 'winter', sec = t / 1000, P = (p, icon, brg) => feats.push({ type: 'Feature', geometry: { type: 'Point', coordinates: p }, properties: { icon, brg, sc: icon === 'cabin' ? 1 : icon === 'chair' ? 0.9 : 1.1 } });
+  for (const L of life.cables) {
+    const p = L.path;
+    if (L.kind === 'drag') {                                             // kotva/poma: lyžaři jedou jen nahoru, v létě stojí
+      if (!winter) continue;
+      const sp = 45, off = (sec * 2.5) % sp;
+      for (let d = off; d < p.len - 5; d += sp) { const q = p.at(d); P(rightOf(q.p, q.brg, 1.5), 'ski-' + ((d / sp | 0) % SKI_COLORS.length), q.brg); }
+    } else if (L.kind === 'chair') {
+      const sp = 40, off = (sec * 2.3) % sp;
+      for (let d = off; d < p.len; d += sp) { const a = p.at(d), b = p.at(p.len - d); P(rightOf(a.p, a.brg, 3), 'chair', a.brg); P(rightOf(b.p, b.brg, -3), 'chair', (b.brg + 180) % 360); }
+    } else {
+      const n = Math.max(2, Math.round(p.len / 160)), sp = p.len / n, off = (sec * 4) % sp;
+      for (let k = 0; k < n; k++) { P(p.at(k * sp + off).p, 'cabin', 0); P(p.at(p.len - k * sp - off).p, 'cabin', 0); }
+    }
+    if (winter && L.pistes) for (const pi of L.pistes) drawSkiers(pi.path, pi.skiers, sec, P);
+  }
+  if (winter && real.ways.size) {
+    const b = map.getBounds(), pad = 0.01;
+    for (const w of real.ways.values()) {
+      if (w.area) continue;
+      const m = w.c[w.c.length >> 1]; if (m[0] < b.getWest() - pad || m[0] > b.getEast() + pad || m[1] < b.getSouth() - pad || m[1] > b.getNorth() + pad) continue;
+      prepRealWay(w); drawSkiers(w.path, w.skiers, sec, P);
+    }
+  }
+}
+function drawSkiers(pp, skiers, sec, P) {
+  for (const s of skiers) {
+    let d = (s.ph + sec * s.v) % (pp.len + 25);
+    if (d > pp.len) d = pp.len;                                          // chvilku postojí dole
+    const lat = u => s.off + s.amp * Math.sin((u / s.per) * Math.PI * 2) * Math.min(1, u / 30, (pp.len - u) / 30 + 0.2);
+    const q1 = pp.at(d), q2 = pp.at(Math.min(pp.len, d + 3));
+    const a = rightOf(q1.p, q1.brg, lat(d)), b = rightOf(q2.p, q2.brg, lat(d + 3));
+    P(a, 'ski-' + s.col, d >= pp.len - 0.5 ? q1.brg : bearing(a, b));
+  }
+}
+function spawn(list, pool, min, mk) {
+  if (!pool.length) return;
+  const pick = pool[(Math.random() * pool.length) | 0], path = new Path(pick.c);
+  if (path.len < min) return;
+  list.push(mk(path, pick));
+}
+function tick(t) {
+  requestAnimationFrame(tick);
+  const dt = Math.min(0.1, (t - (tick.last || t)) / 1000); tick.last = t;
+  if (document.hidden) return;
+
+  if (nav.mode === 'sim' && route) advance(Math.min(route.path.len, nav.along + simSpeedAt(nav.along) * nav.simSpeed * dt));
+  else if (nav.mode === 'gps' && route && !nav.rerouting && nav.off === 0) {
+    /* mezi dvěma údaji z GPS autíčko plynule dojíždí k poslední známé poloze */
+    const gap = nav.target - nav.along;
+    if (Math.abs(gap) > 0.3) advance(Math.abs(gap) > 150 ? nav.target : nav.along + Math.sign(gap) * Math.min(Math.abs(gap), Math.max(nav.v * 1.3, Math.abs(gap)) * dt));
+  }
+  if (nav.mode && nav.follow && shown) {
+    const c = nav.cam || (nav.cam = { p: shown.p.slice(), brg: shown.brg, z: map.getZoom(), pitch: map.getPitch() });
+    const k = Math.min(1, dt * 4), kb = Math.min(1, dt * 2);
+    c.p[0] += (shown.p[0] - c.p[0]) * k; c.p[1] += (shown.p[1] - c.p[1]) * k;
+    c.brg = (c.brg + (((shown.brg - c.brg) % 360 + 540) % 360 - 180) * kb + 360) % 360;
+    c.z += (17 - c.z) * kb; c.pitch += (62 - c.pitch) * kb;
+    map.jumpTo({ center: c.p, bearing: c.brg, zoom: c.z, pitch: c.pitch, padding: { top: 200, bottom: 0, left: 0, right: 0 } });
+  } else if (nav.mode) nav.cam = null;
+
+  if (t > life.nextScan) { life.nextScan = t + 2500; scanWorld(); }
+  const z = map.getZoom(), feats = [];
+  if (z >= 13) {
+    const wantCars = Math.min(z >= 15 ? 70 : 90, Math.round(life.weight / 3)), wantTrains = Math.min(4, life.rails.length);
+    for (let n = 0; n < 3 && life.cars.length < wantCars && life.roads.length; n++) {
+      const r = pickRoad(); if (r.path.len < 25) continue;
+      const fwd = r.oneway || Math.random() < 0.5;
+      life.cars.push(carOn(r, fwd, life.cars.length < wantCars * 0.6 ? Math.random() * r.path.len : undefined));
+    }
+    for (let i = life.cars.length - 1; i >= 0; i--) {
+      const a = life.cars[i]; a.d += a.v * dt;
+      if ((a.d < 0 || a.d > a.path.len) && !(++a.hops < 40 && continueCar(a))) { life.cars.splice(i, 1); continue; }
+      const q = a.path.at(a.d), brg = a.v < 0 ? (q.brg + 180) % 360 : q.brg;
+      feats.push({ type: 'Feature', geometry: { type: 'Point', coordinates: rightOf(q.p, brg, a.off) }, properties: { icon: a.icon, brg } });
+    }
+    if (life.cars.length > wantCars + 10) life.cars.length = wantCars;
+    if (life.trains.length < wantTrains && Math.random() < 0.02) spawn(life.trains, life.rails, 250, path => { const rev = Math.random() < 0.5; return { path, d: rev ? path.len : 0, v: 30 * (rev ? -1 : 1), icon: 'train' }; });
+    for (const list of [life.trains]) for (let i = list.length - 1; i >= 0; i--) {
+      const a = list[i]; a.d += a.v * dt;
+      if (a.d < 0 || a.d > a.path.len) { list.splice(i, 1); continue; }
+      const q = a.path.at(a.d); feats.push({ type: 'Feature', geometry: { type: 'Point', coordinates: q.p }, properties: { icon: a.icon, brg: a.v < 0 ? (q.brg + 180) % 360 : q.brg } });
+    }
+    liftFeatures(t, feats);
+    if (!life.plane && life.runways.length && t > life.nextPlane) {
+      const c = life.runways[(Math.random() * life.runways.length) | 0], a = c[0], b = c[c.length - 1], ex = 0.9;
+      const pre = [a[0] - (b[0] - a[0]) * ex, a[1] - (b[1] - a[1]) * ex];
+      life.plane = { path: new Path([pre, a, b]), d: 0 };
+    }
+    if (life.plane) {
+      const pl = life.plane, left = pl.path.len - pl.d; pl.d += Math.max(8, Math.min(75, left * 0.12)) * dt;
+      if (left < 30) { life.plane = null; life.nextPlane = t + 25000 + Math.random() * 30000; }
+      else { const q = pl.path.at(pl.d); feats.push({ type: 'Feature', geometry: { type: 'Point', coordinates: q.p }, properties: { icon: 'plane', brg: q.brg } }); }
+    }
+  } else { life.cars.length = 0; life.trains.length = 0; life.plane = null; }
+  if (feats.length || tick.had) { const s = map.getSource('life'); s && s.setData({ type: 'FeatureCollection', features: feats }); }
+  tick.had = feats.length > 0;
+}
+window.__zm = { nav, life, pickPlace, planRoute, startNav, get route() { return route; }, setStart(p) { startPt = { p, name: 'Start' }; setPins(); }, setGoal(p, n) { goalPt = { p, name: n }; setPins(); } };
+</script>
+</body>
+</html>
