@@ -68,6 +68,12 @@
   #vlist button b { display:block; font-size:38px; line-height:1.2; }
   #vlist button.on { border-color:var(--navy2); background:var(--sun); }
   .seg { display:flex; gap:6px; flex-wrap:wrap; } .seg .btn { font-size:15px; padding:6px 10px; } .seg .btn.on { background:var(--sun); } .seg .btn:not(.on) { background:var(--paper); }
+  #settings { position:absolute; inset:0; z-index:10; background:rgba(26,47,80,.65); display:none; place-items:center; padding:16px; }
+  #settings .box { background:var(--paper); border:3px solid var(--navy2); border-radius:22px; padding:16px; max-width:460px; width:100%; max-height:92vh; overflow:auto; }
+  #settings h2 { margin:0 0 6px; } #settings h3 { margin:14px 0 4px; font-size:17px; }
+  #settings .help { margin:4px 0 8px; font-size:15px; line-height:1.3; font-weight:500; color:#444c5e; }
+  #setKey { width:100%; border:3px solid var(--navy2); border-radius:12px; background:#fff; padding:8px 10px; font:inherit; font-size:16px; }
+  .chk { display:flex; gap:8px; align-items:center; margin:8px 0; font-weight:700; } .chk input { width:22px; height:22px; }
   #bubble { position:absolute; left:50%; transform:translateX(-50%) translateY(-10px); top:calc(160px + env(safe-area-inset-top)); z-index:8; width:max-content; max-width:min(92vw,480px);
             display:flex; gap:10px; align-items:center; background:#fff; border:3px solid var(--navy2); border-radius:20px; box-shadow:0 4px 0 var(--navy2);
             padding:8px 14px; font-size:18px; font-weight:700; line-height:1.2; opacity:0; transition:opacity .35s, transform .35s; pointer-events:none; }
@@ -88,6 +94,7 @@
   <div id="searchbar">
     <input id="q" type="search" placeholder="Kam pojedeme?" autocomplete="off" enterkeyhint="search">
     <button class="btn" id="qgo" aria-label="Hledat">🔍</button>
+    <button class="btn" id="qset" aria-label="Nastavení">⚙️</button>
   </div>
   <div id="results"></div>
 </div>
@@ -123,6 +130,21 @@
   <h3>Hlas</h3>
   <div class="seg" id="vmute"><button class="btn" data-m="0">🔊 Mluvit</button><button class="btn" data-m="1">🔇 Jen bublinky</button></div>
   <div class="row" style="display:flex;justify-content:flex-end;margin-top:14px"><button class="btn" id="vOk">Hotovo</button></div>
+</div></div>
+<div id="settings"><div class="box">
+  <h2>Nastavení</h2>
+  <h3>Doprava v reálném čase</h3>
+  <p class="help">Nehody, práce na silnici, uzavírky a kolony. Data poskytuje TomTom zdarma, potřebuješ jen vlastní klíč:
+    <br>1. Založ si účet na <a href="https://developer.tomtom.com" target="_blank" rel="noopener">developer.tomtom.com</a> (bez platební karty).
+    <br>2. V sekci <b>Keys</b> zkopíruj klíč a vlož ho sem.</p>
+  <input id="setKey" type="text" placeholder="Klíč TomTom" autocomplete="off" spellcheck="false">
+  <label class="chk"><input type="checkbox" id="setOn"> Zobrazovat dopravu na mapě</label>
+  <p id="setStatus" class="help"></p>
+  <div class="seg"><button class="btn" id="setSave">Uložit</button></div>
+  <h3>Vyzkoušet scénky</h3>
+  <p class="help">Postaví ukázkovou nehodu, opravu, uzavírku a kolonu kolem středu mapy, i bez klíče.</p>
+  <div class="seg"><button class="btn alt" id="setDemo">👷 Ukázat scénky</button><button class="btn alt" id="setDemoX">Smazat ukázku</button></div>
+  <div style="display:flex;justify-content:flex-end;margin-top:14px"><button class="btn" id="setClose">Hotovo</button></div>
 </div></div>
 <div id="bubble"><span class="face"></span><span class="txt"></span></div>
 <div id="toast"></div>
@@ -324,7 +346,9 @@ function buildStyle(P) {
       life: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
       pistes: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
       me: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
-      pins: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } }
+      pins: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
+      incpins: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
+      incl: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } }
     },
     layers: [
       { id: 'bg', type: 'background', paint: { 'background-color': P.bg } },
@@ -351,6 +375,8 @@ function buildStyle(P) {
       { id: 'road-major', type: 'line', source: 'omt', 'source-layer': 'transportation', filter: tr(['primary', 'secondary', 'trunk']), layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': P.roadMajor, 'line-width': w(0.7, 3.4, 28) } },
       { id: 'road-motorway', type: 'line', source: 'omt', 'source-layer': 'transportation', filter: tr(['motorway']), layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': P.motorway, 'line-width': w(0.9, 3.8, 30) } },
 
+      { id: 'incl-base', type: 'line', source: 'incl', paint: { 'line-color': '#ffffff', 'line-width': ['interpolate', ['exponential', 1.6], ['zoom'], 9, 3, 12, 6, 18, 34] } },
+      { id: 'incl-dash', type: 'line', source: 'incl', paint: { 'line-color': '#e5352b', 'line-width': ['interpolate', ['exponential', 1.6], ['zoom'], 9, 3, 12, 6, 18, 34], 'line-dasharray': [1, 1] } },
       { id: 'build-line', type: 'line', source: 'omt', 'source-layer': 'transportation', filter: ['in', '_construction', ['get', 'class']], layout: { 'line-cap': 'butt' }, paint: { 'line-color': '#ff8a1f', 'line-width': w(1, 4, 26), 'line-dasharray': [1.2, 1] } },
       { id: 'build-fill', type: 'line', source: 'omt', 'source-layer': 'transportation', filter: ['in', '_construction', ['get', 'class']], paint: { 'line-color': '#1d2433', 'line-width': w(1, 4, 26), 'line-dasharray': [0, 1.2, 1, 0], 'line-opacity': 0.75 } },
 
@@ -388,6 +414,7 @@ function buildStyle(P) {
       { id: 'place-big', type: 'symbol', source: 'omt', 'source-layer': 'place', filter: ['in', ['get', 'class'], ['literal', ['city', 'town']]],
         layout: { 'text-field': name, 'text-font': font, 'symbol-sort-key': ['get', 'rank'], 'text-size': ['interpolate', ['linear'], ['zoom'], 5, ['match', ['get', 'class'], 'city', 15, 11], 12, ['match', ['get', 'class'], 'city', 26, 19]], 'text-max-width': 8 },
         paint: { 'text-color': P.label, 'text-halo-color': P.halo, 'text-halo-width': 2.5 } },
+      { id: 'incpins', type: 'symbol', source: 'incpins', minzoom: 8, maxzoom: 13.5, layout: { 'icon-image': ['get', 'icon'], 'icon-size': ['interpolate', ['linear'], ['zoom'], 8, 0.35, 13, 0.55], 'icon-anchor': 'bottom', 'icon-allow-overlap': true } },
       { id: 'pins', type: 'symbol', source: 'pins', layout: { 'icon-image': ['get', 'icon'], 'icon-size': 0.6, 'icon-anchor': 'bottom', 'icon-allow-overlap': true, 'icon-ignore-placement': true } }
     ]
   };
@@ -420,6 +447,8 @@ window.map = map;
 
 map.on('styleimagemissing', e => {
   const id = e.id; let c = null, ratio = 1;
+  if (typeof sceneSprite === 'function') c = sceneSprite(id);
+  if (c) { map.addImage(id, img(c)); return; }
   if (id === 'trees') { c = treeTile(season === 'winter'); ratio = 3; }
   else if (id === 'digger') c = diggerSprite();
   else if (id === 'train') c = trainSprite();
@@ -441,7 +470,7 @@ map.on('load', () => {
   try { map.setTerrain({ source: 'dem', exaggeration: 1.3 }); terrainOn = true; } catch (e) { console.warn('terén nelze zapnout', e); }
   applySeason();
   map.easeTo({ pitch: 50, duration: 1200 });
-  drawCarButton(); updateMe();
+  drawCarButton(); updateMe(); enableTraffic();
   requestAnimationFrame(tick);
 });
 map.on('error', e => console.warn('map error', e && e.error && e.error.message));
@@ -550,8 +579,19 @@ function pickPlace(p, name, fly, text) {
   $('sFrom').onclick = () => { startPt = { p, name }; setPins(); if (goalPt) planRoute(); else { sheet(''); toast('Start je vybraný. Teď najdi nebo ťukni cíl.'); } };
   $('sX').onclick = () => sheet('');
 }
+function incidentAt(pt) {
+  let best = null, bd = 45;
+  for (const ev of traffic.inc) { const s = map.project(ev.p), d = Math.hypot(s.x - pt.x, s.y - pt.y); if (d < bd) { bd = d; best = ev; } }
+  return best;
+}
 map.on('click', e => {
   $('results').style.display = 'none';
+  const ev = incidentAt(e.point);
+  if (ev) {
+    const k = INC[ev.kind];
+    sheet(`<h2>${k.pin[0]} ${k.title}</h2><p>${esc(ev.desc || '')}${ev.delay >= 60 ? `<br>Zdržení asi ${fmtTime(ev.delay)}.` : ''}</p><div class="row"><button class="btn alt" id="iX">Zavřít</button></div>`);
+    $('iX').onclick = () => sheet(''); return;
+  }
   if (nav.mode) return;
   const hit = map.queryRenderedFeatures(e.point, { layers: ['poi'] })[0];
   if (hit) {
@@ -566,10 +606,14 @@ async function wiki(name) {
   const el = $('placeText'); if (el) el.textContent = t;
 }
 
-async function fetchRoute(a, b) {
-  const r = await fetch(`https://router.project-osrm.org/route/v1/driving/${a[0].toFixed(6)},${a[1].toFixed(6)};${b[0].toFixed(6)},${b[1].toFixed(6)}?overview=full&geometries=geojson&steps=true`);
+async function fetchRoute(a, b) { return (await fetchRoutes(a, b, false))[0]; }
+async function fetchRoutes(a, b, alts) {
+  const r = await fetch(`https://router.project-osrm.org/route/v1/driving/${a[0].toFixed(6)},${a[1].toFixed(6)};${b[0].toFixed(6)},${b[1].toFixed(6)}?overview=full&geometries=geojson&steps=true${alts ? '&alternatives=3' : ''}`);
   const j = await r.json(); if (j.code !== 'Ok' || !j.routes.length) throw new Error(j.code || 'bez trasy');
-  const rt = j.routes[0], steps = []; let acc = 0;
+  return j.routes.map(osrmRoute);
+}
+function osrmRoute(rt) {
+  const steps = []; let acc = 0;
   for (const s of rt.legs[0].steps) { steps.push({ at: acc, type: s.maneuver.type, mod: s.maneuver.modifier || '', exit: s.maneuver.exit, name: s.name || '', ref: s.ref || '', dist: s.distance, dur: s.duration }); acc += s.distance; }
   const path = new Path(rt.geometry.coordinates);
   const k = acc > 0 ? path.len / acc : 1; for (const s of steps) s.at *= k;      // srovnání měřítka kroků s délkou čáry
@@ -589,7 +633,20 @@ async function planRoute() {
   showRoute();
   const b = new maplibregl.LngLatBounds(); for (const c of route.path.c) b.extend(c);
   map.fitBounds(b, { padding: { top: 110, bottom: 220, left: 50, right: 80 }, pitch: 0, bearing: 0 });
-  sheet(`<h2>${esc(goalPt.name)}</h2><div class="big">${fmtDist(route.dist)} · ${fmtTime(route.dur)}</div>
+  let note = '';
+  if ((traffic.key && traffic.on) || traffic.demo.length) {
+    sheet('<h2>Zjišťuji, jak to jezdí… 🚦</h2>');
+    await waitIdle(); scanTraffic();
+    if (hitsClosure(route.path)) {
+      try { const alt = (await fetchRoutes(from, goalPt.p, true)).find(r => !hitsClosure(r.path)); if (alt) { route = alt; showRoute(); note = '⛔ Na přímé cestě je uzavírka, pojedeme objížďkou. '; } else note = '⛔ Na cestě je uzavírka a objížďku jsem nenašel. '; } catch (e) {}
+    }
+    mergeRouteIncidents(route);
+    const dl = routeDelay(route), n = route.incidents.length;
+    if (dl >= 60) note += `🐌 Zdržení asi ${fmtTime(dl)}. `;
+    if (n) note += `Na trase: ${[...new Set(route.incidents.map(x => INC[x.ev.kind].pin[0]))].join(' ')}`;
+    else note += '🟢 Na trase nevidím žádné potíže.';
+  }
+  sheet(`<h2>${esc(goalPt.name)}</h2><div class="big">${fmtDist(route.dist)} · ${fmtTime(route.dur + routeDelay(route))}</div>${note ? `<p>${note}</p>` : ''}
     <div class="row">${startPt ? '' : '<button class="btn" id="rGo">🚗 Jedeme!</button>'}<button class="btn ${startPt ? '' : 'alt'}" id="rSim">🎬 Ukázková jízda</button><button class="btn alt" id="rX">Zrušit</button></div>`);
   if ($('rGo')) $('rGo').onclick = () => startNav('gps');
   $('rSim').onclick = () => startNav('sim');
@@ -664,6 +721,10 @@ const FUN = {
   motorway: ['Jedeme po dálnici. Rychle jako raketa!', 'Dálnice! Tady pozor na závodníky.'],
   construction: ['Staveniště! Bagry tu kopou novou silnici.', 'Pozor, dělníci! Tady se staví.'],
   cable: ['Lanovka! Kdo by se svezl nahoru?', 'Vidím lanovku. Lyžaři jedou na kopec!'],
+  jam: ['Kolona! Zahrajeme si zatím hru? Kdo první uvidí žluté auto?', 'Stojíme jak šneci. Šnek by nás teď možná předjel!', 'Kolona. Ve frontě se nespěchá. Kdo umí nejdelší písničku?', 'Auta stojí za sebou jako housenka.'],
+  accident: ['Pozor, tady se stala nehoda. Policie už pomáhá. Pojedeme opatrně.', 'Vidím policii s majáky. Zpomalíme a pojedeme opatrně.'],
+  works: ['Dělníci opravují silnici. Mávneme jim!', 'Bagry a válec! Tady se dělá nová silnice.', 'Kužely! Kdo je spočítá?'],
+  closure: ['Silnice je zavřená. Nevadí, objedeme to!', 'Závora! Tudy se nejede, pojedeme jinudy.'],
   ski: ['Lyžaři! Kdo z vás umí pluh?', 'Sjezdovka! Kdo by sjel dolů nejrychleji?', 'Podívejte, lyžaři kreslí do sněhu obloučky!', 'Kdo spadne, musí postavit sněhuláka!'],
   airport: ['Letiště! Možná přistane letadlo.', 'Kdo chce letět na dovolenou?'],
   town: ['Jsme ve městě. Tolik domů!', 'Kolik lidí asi bydlí v tom městě?'],
@@ -724,6 +785,8 @@ function lookAround() {
   const poi = q(170, ['poi']).filter(f => f.properties.class === 'castle' || f.properties.class === 'monument' || f.properties.class === 'zoo');
   for (const f of poi) { const n = f.properties['name:cs'] || f.properties.name; if (n && !funState.seen.has(n)) { out.push({ ctx: 'castle', n, key: n }); break; } }
   if (q(90, ['build-line']).length) out.push({ ctx: 'construction' });
+  for (const ev of traffic.inc) if (dist(ev.p, shown.p) < 400 && !funState.seen.has(ev.key)) { const c = { acc: 'accident', broken: 'accident', works: 'works', closed: 'closure', jam: 'jam' }[ev.kind]; if (c) { out.push({ ctx: c, key: ev.key }); break; } }
+  if (gridNear(shown.p, 30).some(e => e.lvl >= 0 && e.lvl < 0.4)) out.push({ ctx: 'jam' });
   if (season === 'winter' && q(170, ['pistes']).length) out.push({ ctx: 'ski' });
   if (q(150, ['cable']).length) out.push({ ctx: 'cable' });
   if (q(150, ['aero-line']).length) out.push({ ctx: 'airport' });
@@ -800,7 +863,8 @@ function advance(along) {
   const s = S[nav.step] || S[S.length - 1], d = Math.max(0, s.at - along), remain = route.path.len - along;
   $('navArrow').textContent = s.type === 'arrive' ? '🏁' : /roundabout|rotary/.test(s.type) ? '🔄' : (ARROWS[s.mod] || '⬆');
   $('navDist').textContent = fmtDist(d); $('navText').textContent = stepText(s);
-  $('navRemain').textContent = `Zbývá ${fmtDist(remain)} · ${fmtTime(route.dur * remain / route.path.len)}`;
+  const dl = routeDelay(route, along);
+  $('navRemain').textContent = `Zbývá ${fmtDist(remain)} · ${fmtTime(route.dur * remain / route.path.len + dl)}` + (dl >= 60 ? ` (🐌 +${fmtTime(dl)})` : '');
   const key = nav.step, said = nav.said[key] || 0, txt = stepText(s);
   const low = txt.charAt(0).toLowerCase() + txt.slice(1), spoken = m => m.replace(' m', ' metrů').replace(',', ' celá ');
   if (d < 40 && said < 3) { nav.said[key] = 3; if (s.type !== 'arrive') say(charLine('now', { t: txt })); }
@@ -819,6 +883,7 @@ const ROAD = { motorway: { w: 14, v: 34, off: 4.5 }, trunk: { w: 10, v: 28, off:
 const endKey = p => p[0].toFixed(4) + ',' + p[1].toFixed(4);
 function lineParts(f) { const g = f.geometry; return g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : []; }
 function scanWorld() {
+  try { scanTraffic(); } catch (e) { console.warn(e); }
   life.roads = []; life.rails = []; life.runways = []; const cables = [];
   if (map.getZoom() < 13 || !map.isSourceLoaded('omt')) return;
   const b = map.getBounds(), inView = c => c[0] > b.getWest() && c[0] < b.getEast() && c[1] > b.getSouth() && c[1] < b.getNorth();
@@ -846,7 +911,9 @@ function scanWorld() {
   /* rejstřík konců silnic, aby auta mohla plynule pokračovat na další úsek */
   life.ends = new Map(); life.weight = 0;
   for (const r of life.roads) {
-    r.path = new Path(r.c); r.w = ROAD[r.cls].w * Math.min(r.path.len, 600) / 100; life.weight += r.w;
+    r.path = new Path(r.c); r.jam = roadJam(r);
+    const jm = Math.min(r.jam[0], r.jam[1]);
+    r.w = jm < 0 ? 0 : ROAD[r.cls].w * Math.min(r.path.len, 600) / 100 * (jm < 0.75 ? 4 : 1); life.weight += r.w;
     for (const [atStart, p] of [[true, r.c[0]], [false, r.c[r.c.length - 1]]]) { const k = endKey(p); if (!life.ends.has(k)) life.ends.set(k, []); life.ends.get(k).push({ r, atStart }); }
   }
 }
@@ -861,7 +928,8 @@ function carOn(r, forward, d) {
 }
 /* Auto dojelo na konec úseku: zkusí navázat na sousední silnici, raději stejně velkou. */
 function continueCar(a) {
-  const end = a.v > 0 ? a.path.c[a.path.c.length - 1] : a.path.c[0], opts = (life.ends.get(endKey(end)) || []).filter(o => o.r !== a.r && (o.atStart || !o.r.oneway));
+  const end = a.v > 0 ? a.path.c[a.path.c.length - 1] : a.path.c[0];
+  const opts = (life.ends.get(endKey(end)) || []).filter(o => o.r !== a.r && (o.atStart || !o.r.oneway) && !(o.r.jam && o.r.jam[0] < 0));
   if (!opts.length) return false;
   let tot = 0; for (const o of opts) tot += (o.w2 = ROAD[o.r.cls].w + (o.r.cls === a.r.cls ? 8 : 0));
   let x = Math.random() * tot, o = opts[0]; for (const k of opts) { x -= k.w2; if (x <= 0) { o = k; break; } }
@@ -1044,17 +1112,32 @@ function tick(t) {
     map.jumpTo({ center: c.p, bearing: c.brg, zoom: c.z, pitch: c.pitch, padding: { top: 200, bottom: 0, left: 0, right: 0 } });
   } else if (nav.mode) nav.cam = null;
 
-  if (t > life.nextScan) { life.nextScan = t + 2500; scanWorld(); }
+  if (t > life.nextScan) { life.nextScan = t + 2500; scanWorld(); try { announceAhead(); } catch (e) {} }
   const z = map.getZoom(), feats = [];
   if (z >= 13) {
     const wantCars = Math.min(z >= 15 ? 70 : 90, Math.round(life.weight / 3)), wantTrains = Math.min(4, life.rails.length);
     for (let n = 0; n < 3 && life.cars.length < wantCars && life.roads.length; n++) {
       const r = pickRoad(); if (r.path.len < 25) continue;
+      if (r.w <= 0) continue;
       const fwd = r.oneway || Math.random() < 0.5;
       life.cars.push(carOn(r, fwd, life.cars.length < wantCars * 0.6 ? Math.random() * r.path.len : undefined));
     }
+    /* rozestupy: auto nenajede do auta před sebou (vznikne fronta) */
+    const lanes = new Map(), sec = t / 1000;
+    for (const a of life.cars) { const k = a.v > 0 ? 'f' : 'b'; let m = lanes.get(a.r); if (!m) lanes.set(a.r, m = { f: [], b: [] }); m[k].push(a); }
+    for (const m of lanes.values()) for (const k of ['f', 'b']) {
+      const L = m[k]; if (!L.length) continue;
+      const prog = a => k === 'f' ? a.d : a.path.len - a.d;
+      L.sort((x, y) => prog(y) - prog(x));
+      for (let i = 0; i < L.length; i++) L[i].ahead = i ? prog(L[i - 1]) - prog(L[i]) : Infinity;
+    }
     for (let i = life.cars.length - 1; i >= 0; i--) {
-      const a = life.cars[i]; a.d += a.v * dt;
+      const a = life.cars[i], lvl = a.r.jam ? (a.v > 0 ? a.r.jam[0] : a.r.jam[1]) : 1;
+      if (lvl < 0) { life.cars.splice(i, 1); continue; }
+      let f = lvl >= 0.75 ? 1 : Math.max(0.03, lvl * lvl);
+      if (lvl < 0.45) f *= Math.max(0, 0.35 + 0.65 * Math.sin(sec * 0.9 + (a.ph || (a.ph = Math.random() * 6)))); // popojíždění
+      if (a.ahead < 40) f = 0; else if (a.ahead < 60) f *= (a.ahead - 40) / 20;
+      a.d += a.v * f * dt;
       if ((a.d < 0 || a.d > a.path.len) && !(++a.hops < 40 && continueCar(a))) { life.cars.splice(i, 1); continue; }
       const q = a.path.at(a.d), brg = a.v < 0 ? (q.brg + 180) % 360 : q.brg;
       feats.push({ type: 'Feature', geometry: { type: 'Point', coordinates: rightOf(q.p, brg, a.off) }, properties: { icon: a.icon, brg } });
@@ -1067,6 +1150,7 @@ function tick(t) {
       const q = a.path.at(a.d); feats.push({ type: 'Feature', geometry: { type: 'Point', coordinates: q.p }, properties: { icon: a.icon, brg: a.v < 0 ? (q.brg + 180) % 360 : q.brg } });
     }
     liftFeatures(t, feats);
+    sceneFeatures(t, feats);
     if (!life.plane && life.runways.length && t > life.nextPlane) {
       const c = life.runways[(Math.random() * life.runways.length) | 0], a = c[0], b = c[c.length - 1], ex = 0.9;
       const pre = [a[0] - (b[0] - a[0]) * ex, a[1] - (b[1] - a[1]) * ex];
@@ -1081,7 +1165,318 @@ function tick(t) {
   if (feats.length || tick.had) { const s = map.getSource('life'); s && s.setData({ type: 'FeatureCollection', features: feats }); }
   tick.had = feats.length > 0;
 }
-window.__zm = { nav, life, pickPlace, planRoute, startNav, get route() { return route; }, setStart(p) { startPt = { p, name: 'Start' }; setPins(); }, setGoal(p, n) { goalPt = { p, name: n }; setPins(); } };
+/* =====================================================================
+   DOPRAVA: nehody, práce, uzavírky a kolony (TomTom, dopravní dlaždice)
+   Klíč si každý uloží v Nastavení; ukládá se jen v jeho prohlížeči.
+   ===================================================================== */
+const traffic = { key: store.get('ttkey', ''), on: store.get('tton', '1') === '1', grid: new Map(), inc: [], scene: [], demo: [], demoJam: [], stamp: 0, status: '', routeInc: new Map() };
+const TT = 'https://api.tomtom.com/traffic/map/4/tile';
+const flowUrl = () => `${TT}/flow/relative/{z}/{x}/{y}.pbf?key=${encodeURIComponent(traffic.key)}&_=${traffic.stamp}`;
+const incUrl = () => `${TT}/incidents/{z}/{x}/{y}.pbf?key=${encodeURIComponent(traffic.key)}&language=cs-CZ&tags=%5Bicon_category,description,delay,magnitude,road_type%5D&_=${traffic.stamp}`;
+const INC = {           // druh události → jak ji ukázat
+  acc: { pin: ['🚓', '#ff6b5a'], title: 'Nehoda' }, broken: { pin: ['🛻', '#ffb648'], title: 'Porouchané auto' },
+  works: { pin: ['🚧', '#ffc94a'], title: 'Práce na silnici' }, closed: { pin: ['⛔', '#ff6b5a'], title: 'Uzavírka' },
+  jam: { pin: ['🐌', '#ff9f6b'], title: 'Kolona' }, warn: { pin: ['⚠️', '#ffc94a'], title: 'Pozor na cestě' }
+};
+const catKind = c => c === 1 ? 'acc' : c === 14 ? 'broken' : (c === 9 || c === 7) ? 'works' : c === 8 ? 'closed' : c === 6 ? 'jam' : 'warn';
+
+function enableTraffic() {
+  disableTraffic();
+  if (!traffic.key || !traffic.on) return;
+  traffic.stamp = Math.floor(Date.now() / 180000);
+  map.addSource('tt-flow', { type: 'vector', tiles: [flowUrl()], minzoom: 6, maxzoom: 14 });
+  map.addSource('tt-inc', { type: 'vector', tiles: [incUrl()], minzoom: 6, maxzoom: 14 });
+  /* Zpomalený provoz jako barevný lem pod silnicí: oranžová = pomalu, červená = kolona. */
+  map.addLayer({ id: 'tt-flow', type: 'line', source: 'tt-flow', 'source-layer': 'Traffic flow', minzoom: 9,
+    filter: ['<', ['to-number', ['get', 'traffic_level'], 1], 0.75], layout: { 'line-cap': 'round', 'line-join': 'round' },
+    paint: { 'line-color': ['interpolate', ['linear'], ['to-number', ['get', 'traffic_level'], 1], 0, '#8e0f1a', 0.3, '#e5352b', 0.55, '#ff8a1f', 0.75, '#ffc94a'],
+             'line-width': ['interpolate', ['exponential', 1.6], ['zoom'], 9, 3, 12, 7, 18, 44], 'line-opacity': 0.85 } }, 'road-minor-case');
+  /* Neviditelná vrstva jen kvůli načítání dlaždic s událostmi. */
+  map.addLayer({ id: 'tt-inc-load', type: 'line', source: 'tt-inc', 'source-layer': 'Traffic incidents flow', paint: { 'line-opacity': 0 } }, 'road-minor-case');
+  map.addLayer({ id: 'tt-inc-poi-load', type: 'circle', source: 'tt-inc', 'source-layer': 'Traffic incidents POI', paint: { 'circle-opacity': 0, 'circle-radius': 1 } }, 'road-minor-case');
+}
+function disableTraffic() {
+  for (const l of ['tt-flow', 'tt-inc-load', 'tt-inc-poi-load']) if (map.getLayer(l)) map.removeLayer(l);
+  for (const s of ['tt-flow', 'tt-inc']) if (map.getSource(s)) map.removeSource(s);
+}
+/* Každé 3 minuty čerstvá data. */
+setInterval(() => {
+  if (!traffic.key || !traffic.on || !map.getSource('tt-flow')) return;
+  const st = Math.floor(Date.now() / 180000); if (st === traffic.stamp) return; traffic.stamp = st;
+  map.getSource('tt-flow').setTiles([flowUrl()]); map.getSource('tt-inc').setTiles([incUrl()]);
+}, 20000);
+async function testKey(k) {
+  try { const r = await fetch(`${TT}/flow/relative/10/553/346.pbf?key=${encodeURIComponent(k)}`); return r.ok ? 'ok' : (r.status === 403 || r.status === 401) ? 'bad' : 'err'; }
+  catch (e) { return 'err'; }
+}
+
+/* ---- mřížka rychlostí provozu pro animovaná auta ---- */
+const GRID = 0.0004, gk = (x, y) => x + ',' + y;
+function gridAdd(p, e) { const k = gk(Math.floor(p[0] / GRID), Math.floor(p[1] / GRID)); let a = traffic.grid.get(k); if (!a) traffic.grid.set(k, a = []); e.p = p; a.push(e); }
+function gridNear(p, r) {
+  const out = [], cx = Math.floor(p[0] / GRID), cy = Math.floor(p[1] / GRID);
+  for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) { const a = traffic.grid.get(gk(cx + dx, cy + dy)); if (a) for (const e of a) if (dist(e.p, p) < r) out.push(e); }
+  return out;
+}
+function gridLine(c, e) {            // zapíše čáru po zhruba 15 m
+  for (let i = 1; i < c.length; i++) {
+    const a = c[i - 1], b = c[i], n = Math.max(1, Math.ceil(dist(a, b) / 15)), brg = bearing(a, b);
+    for (let k = 0; k < n; k++) gridAdd([a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n], Object.assign({ brg }, e));
+  }
+}
+const angDiff = (a, b) => Math.abs(((a - b) % 360 + 540) % 360 - 180);
+
+/* Sebere události z načtených dlaždic (+ ukázkové) a připraví scénky. */
+function scanTraffic() {
+  traffic.grid = new Map();
+  const lines = [], pois = [], seen = new Set();
+  if (map.getSource('tt-inc')) {
+    try {
+      for (const f of map.querySourceFeatures('tt-inc', { sourceLayer: 'Traffic incidents flow' })) for (const c of lineParts(f)) {
+        if (c.length < 2) continue; const k = 'l' + endKey(c[0]) + endKey(c[c.length - 1]); if (seen.has(k)) continue; seen.add(k);
+        lines.push({ kind: catKind(+f.properties.icon_category), c, path: null });
+      }
+      for (const f of map.querySourceFeatures('tt-inc', { sourceLayer: 'Traffic incidents POI' })) {
+        if (f.geometry.type !== 'Point' || f.properties.cluster_id !== undefined) continue;
+        const p = f.geometry.coordinates, k = 'p' + endKey(p); if (seen.has(k)) continue; seen.add(k);
+        const pr = f.properties; pois.push({ kind: catKind(+pr.icon_category), p, desc: pr.description || '', delay: +pr.delay || 0, mag: +pr.magnitude || 0, key: k });
+      }
+    } catch (e) {}
+    try {
+      for (const f of map.querySourceFeatures('tt-flow', { sourceLayer: 'Traffic flow' })) {
+        const lvl = +f.properties.traffic_level; if (!(lvl < 0.75)) continue;
+        const one = f.properties.traffic_road_coverage === 'one_side';
+        for (const c of lineParts(f)) if (c.length > 1) gridLine(c, { lvl, one });
+      }
+    } catch (e) {}
+  }
+  for (const d of traffic.demo) { lines.push({ kind: d.kind, c: d.c, path: null }); pois.push(d); }
+  for (const c of traffic.demoJam) gridLine(c, { lvl: 0.12, one: false });
+  for (const l of lines) if (l.kind === 'closed') gridLine(l.c, { lvl: -1, one: false });
+  /* ke každé události najdeme její úsek silnice, aby šla scénka natočit po směru jízdy */
+  for (const ev of pois) {
+    let best = null, bd = 35;
+    for (const l of lines) { if (l.kind !== ev.kind && !(ev.kind === 'acc' && l.kind === 'jam')) continue; for (let i = 0; i < l.c.length; i++) { const d = dist(l.c[i], ev.p); if (d < bd) { bd = d; best = { l, i }; } } }
+    ev.path = best ? new Path(best.l.c.slice(best.i).length > 1 ? best.l.c.slice(best.i) : best.l.c) : null;
+    ev.line = best ? best.l.c : null;
+  }
+  traffic.inc = pois; traffic.lines = lines;
+  buildScenes();
+  const pins = [], closed = [];
+  for (const ev of pois) pins.push({ type: 'Feature', geometry: { type: 'Point', coordinates: ev.p }, properties: { icon: 'inc-' + ev.kind } });
+  for (const l of lines) if (l.kind === 'closed') closed.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: l.c }, properties: {} });
+  map.getSource('incpins') && map.getSource('incpins').setData({ type: 'FeatureCollection', features: pins });
+  map.getSource('incl') && map.getSource('incl').setData({ type: 'FeatureCollection', features: closed });
+}
+/* Rychlost provozu na úseku silnice v obou směrech: 1 = volno, 0 = stojí, -1 = zavřeno. */
+function roadJam(r) {
+  let f = 1, b = 1;
+  for (const u of [0.2, 0.5, 0.8]) {
+    const q = r.path.at(r.path.len * u);
+    for (const e of gridNear(q.p, 22)) {
+      if (e.lvl < 0) return [-1, -1];
+      const d = angDiff(e.brg, q.brg);
+      if (!e.one || d < 70) f = Math.min(f, e.lvl);
+      if (!e.one || d > 110) b = Math.min(b, e.lvl);
+    }
+  }
+  return [f, b];
+}
+
+/* ---- scénky ---- */
+function buildScenes() {
+  const S = [];
+  const put = (p, icon, brg, sc, anim) => S.push({ p, icon, brg: (brg + 360) % 360, sc, anim });
+  for (const ev of traffic.inc) {
+    const P = ev.path, b0 = P ? P.at(0).brg : 0, at = (d, side) => { if (!P) return rightOf(ev.p, b0 + 90, side); const q = P.at(Math.min(d, P.len)); return rightOf(q.p, q.brg, side); }, br = d => P ? P.at(Math.min(Math.max(0, d), P.len)).brg : b0;
+    const back = (d, side) => rightOf(rightOf(ev.p, b0 + 180, d), b0, side);
+    if (ev.kind === 'acc') {
+      /* auta na mapě jsou zhruba 40 m dlouhá, proto ty velké rozestupy */
+      put(at(0, 3), 'wreck', br(0) + 110, 1);
+      put(at(48, 10), 'tr-3', br(48) + 35, 1);
+      put(back(55, 3), 'police', b0, 1, 'blink');
+      put(at(10, 26), 'cop', b0 - 90, 1.3, 'wave');
+      put(back(115, 4), 'triangle', b0 + 180, 1.4);
+    } else if (ev.kind === 'broken') {
+      put(at(4, 14), 'tr-1', br(4), 1, 'hazard');
+      put(at(20, 30), 'cop', b0 + 90, 1.3);
+      put(back(80, 12), 'triangle', b0 + 180, 1.4);
+    } else if (ev.kind === 'works') {
+      const L = P ? Math.min(P.len, 160) : 90;
+      for (let d = 0; d <= L; d += 16) put(at(d, 14), 'cone', 0, 1.3);
+      put(at(L * 0.3, 32), 'digger', br(L * 0.3) + 90, 1.7, 'dig');
+      put(at(L * 0.7, 28), 'roller', br(L * 0.7), 1.3, 'roll');
+      put(at(L * 0.15, 30), 'worker', b0 - 60, 1.3, 'wave');
+      put(at(L * 0.5, 36), 'worker', b0 + 120, 1.3);
+    } else if (ev.kind === 'closed') {
+      put(at(0, 0), 'barrier', b0, 1.4);
+      if (P && P.len > 60) { const q = P.at(P.len); put(q.p, 'barrier', q.brg, 1.4); }
+      put(back(14, 6), 'noentry', 0, 1.1);
+    } else if (ev.kind === 'warn') {
+      put(at(0, 7), 'inc-warn', 0, 0.7);
+    }
+  }
+  traffic.scene = S;
+}
+function sceneFeatures(t, feats) {
+  const blink = Math.floor(t / 400) % 2, sec = t / 1000;
+  for (const s of traffic.scene) {
+    let icon = s.icon, p = s.p, brg = s.brg;
+    if (s.anim === 'blink') icon = blink ? 'police-a' : 'police-b';
+    else if (s.anim === 'hazard') icon = blink ? 'hazard-a' : s.icon;
+    else if (s.anim === 'wave') brg = s.brg + Math.sin(sec * 3 + p[0] * 1e4) * 25;
+    else if (s.anim === 'dig') brg = s.brg + Math.sin(sec * 0.8) * 35;
+    else if (s.anim === 'roll') p = rightOf(rightOf(s.p, s.brg + 90, 0), s.brg, Math.sin(sec * 0.4) * 12);
+    feats.push({ type: 'Feature', geometry: { type: 'Point', coordinates: p }, properties: { icon, brg, sc: s.sc } });
+  }
+}
+
+/* ---- sprity pro scénky ---- */
+function wreckSprite() {
+  return cv(56, 84, g => {
+    g.fillStyle = 'rgba(0,0,0,.25)'; rr(g, 9, 8, 42, 74, 12); g.fill();
+    g.fillStyle = '#3b3f48'; g.strokeStyle = '#1d2433'; g.lineWidth = 3; rr(g, 8, 5, 40, 74, 12); g.fill(); g.stroke();
+    g.fillStyle = '#20232b'; for (const [x, y] of [[2, 14], [44, 14], [2, 56], [44, 56]]) { rr(g, x, y, 10, 16, 3); g.fill(); }
+    g.strokeStyle = '#7a8597'; g.lineWidth = 4; g.beginPath(); g.moveTo(14, 22); g.lineTo(42, 22); g.moveTo(14, 64); g.lineTo(42, 64); g.moveTo(28, 22); g.lineTo(28, 64); g.stroke();
+    g.fillStyle = '#9aa3ad'; g.beginPath(); g.arc(20, 74, 3, 0, 7); g.fill();
+    g.fillStyle = 'rgba(160,160,160,.65)'; for (const [x, y, r] of [[48, 10, 7], [52, 3, 5]]) { g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); }
+  });
+}
+function personSprite(vest, hat) {
+  return cv(34, 34, g => {
+    g.fillStyle = 'rgba(0,0,0,.2)'; g.beginPath(); g.ellipse(19, 20, 12, 8, 0, 0, 7); g.fill();
+    g.fillStyle = vest; g.strokeStyle = '#1d2433'; g.lineWidth = 2.5; g.beginPath(); g.ellipse(17, 18, 13, 8, 0, 0, 7); g.fill(); g.stroke();
+    if (vest === '#ff8a1f') { g.strokeStyle = '#fff59d'; g.lineWidth = 2; g.beginPath(); g.moveTo(8, 14); g.lineTo(8, 22); g.moveTo(26, 14); g.lineTo(26, 22); g.stroke(); }
+    g.fillStyle = hat; g.strokeStyle = '#1d2433'; g.lineWidth = 2; g.beginPath(); g.arc(17, 16, 6.5, 0, 7); g.fill(); g.stroke();
+  });
+}
+function coneSprite() { return cv(24, 24, g => { g.fillStyle = 'rgba(0,0,0,.2)'; g.beginPath(); g.arc(14, 14, 9, 0, 7); g.fill(); g.fillStyle = '#ff7a1a'; g.strokeStyle = '#1d2433'; g.lineWidth = 2; g.beginPath(); g.arc(12, 12, 9, 0, 7); g.fill(); g.stroke(); g.fillStyle = '#fff'; g.beginPath(); g.arc(12, 12, 5.5, 0, 7); g.fill(); g.fillStyle = '#ff7a1a'; g.beginPath(); g.arc(12, 12, 3, 0, 7); g.fill(); }); }
+function rollerSprite() {
+  return cv(52, 76, g => {
+    g.fillStyle = 'rgba(0,0,0,.2)'; rr(g, 8, 8, 42, 66, 8); g.fill();
+    g.fillStyle = '#6b7280'; g.strokeStyle = '#1d2433'; g.lineWidth = 3; rr(g, 3, 2, 46, 20, 9); g.fill(); g.stroke(); rr(g, 3, 54, 46, 20, 9); g.fill(); g.stroke();
+    g.fillStyle = '#ffc928'; rr(g, 9, 18, 34, 40, 5); g.fill(); g.stroke();
+    g.fillStyle = '#1d2433'; rr(g, 15, 28, 22, 14, 3); g.fill();
+  });
+}
+function barrierSprite() {
+  return cv(110, 26, g => {
+    g.fillStyle = 'rgba(0,0,0,.2)'; g.fillRect(6, 10, 102, 14);
+    g.fillStyle = '#fff'; g.strokeStyle = '#1d2433'; g.lineWidth = 3; g.fillRect(3, 6, 102, 12); g.strokeRect(3, 6, 102, 12);
+    g.fillStyle = '#e5352b'; for (let x = 3; x < 103; x += 20) { g.beginPath(); g.moveTo(x, 18); g.lineTo(x + 10, 6); g.lineTo(x + 18, 6); g.lineTo(x + 8, 18); g.closePath(); g.fill(); }
+    g.fillStyle = '#ffd23f'; g.beginPath(); g.arc(6, 4, 4, 0, 7); g.arc(102, 4, 4, 0, 7); g.fill();
+  });
+}
+function triangleSprite() { return cv(30, 28, g => { g.fillStyle = '#fff'; g.strokeStyle = '#e5352b'; g.lineWidth = 4; g.beginPath(); g.moveTo(15, 3); g.lineTo(27, 25); g.lineTo(3, 25); g.closePath(); g.fill(); g.stroke(); }); }
+function noEntrySprite() { return cv(40, 40, g => { g.fillStyle = '#e5352b'; g.strokeStyle = '#1d2433'; g.lineWidth = 3; g.beginPath(); g.arc(20, 20, 17, 0, 7); g.fill(); g.stroke(); g.fillStyle = '#fff'; g.fillRect(8, 16, 24, 8); }); }
+/* Policejní auto se dvěma fázemi majáku a auto s blikajícími výstražnými světly. */
+function lightsSprite(base, phase, kind) {
+  const c = carSprite(base), g = c.getContext('2d');
+  const glow = (x, y, col) => { const gr = g.createRadialGradient(x, y, 0, x, y, 16); gr.addColorStop(0, col); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.beginPath(); g.arc(x, y, 16, 0, 7); g.fill(); };
+  if (kind === 'police') glow(phase ? 21 : 35, 45, phase ? 'rgba(43,108,255,.9)' : 'rgba(255,59,48,.9)');
+  else for (const [x, y] of [[14, 6], [42, 6], [14, c.height - 6], [42, c.height - 6]]) glow(x, y, 'rgba(255,170,0,.95)');
+  return c;
+}
+function sceneSprite(id) {
+  switch (id) {
+    case 'wreck': return wreckSprite();
+    case 'cop': return personSprite('#2456b8', '#1d2433');
+    case 'worker': return personSprite('#ff8a1f', '#ffd23f');
+    case 'cone': return coneSprite();
+    case 'roller': return rollerSprite();
+    case 'barrier': return barrierSprite();
+    case 'triangle': return triangleSprite();
+    case 'noentry': return noEntrySprite();
+    case 'police': case 'police-b': return lightsSprite(CARS.find(c => c.id === 'police'), 0, 'police');
+    case 'police-a': return lightsSprite(CARS.find(c => c.id === 'police'), 1, 'police');
+    case 'hazard-a': return lightsSprite({ body: TRAFFIC[1] }, 0, 'hazard');
+  }
+  if (id.startsWith('inc-')) { const k = INC[id.slice(4)]; if (k) return pinSprite(k.pin[0], k.pin[1]); }
+  return null;
+}
+
+/* ---- události na trase: zdržení, upozornění, objížďky ---- */
+function routeIncidents(path, list) {
+  const out = [];
+  for (const ev of list) {
+    const pr = path.project(ev.p); if (pr.d > 30) continue;
+    if (ev.path) { const rb = path.at(pr.along).brg; if (angDiff(rb, ev.path.at(0).brg) > 75) continue; }   // jen náš směr
+    out.push({ ev, along: pr.along });
+  }
+  return out;
+}
+function hitsClosure(path) {
+  for (const l of traffic.lines || []) if (l.kind === 'closed') { let n = 0; for (const v of l.c) if (path.project(v).d < 15 && ++n >= 2) return true; }
+  return false;
+}
+function routeDelay(rt, fromAlong = 0) { let s = 0; for (const x of rt.incidents || []) if (x.along >= fromAlong - 30) s += x.ev.delay || 0; return s; }
+function mergeRouteIncidents(rt) {
+  rt.incidents = rt.incidents || [];
+  const have = new Set(rt.incidents.map(x => x.ev.key));
+  for (const x of routeIncidents(rt.path, traffic.inc)) if (!have.has(x.ev.key)) rt.incidents.push(x);
+}
+const waitIdle = (ms = 6000) => new Promise(r => { const t = setTimeout(r, ms); map.once('idle', () => { clearTimeout(t); r(); }); });
+/* Ohlásí, co nás čeká na trase (jednou pro každou událost). */
+function announceAhead() {
+  if (!route || !nav.mode) return;
+  mergeRouteIncidents(route);
+  for (const x of route.incidents) {
+    const d = x.along - nav.along; if (d < 0 || d > 1600 || nav.said['inc' + x.ev.key]) continue;
+    nav.said['inc' + x.ev.key] = 1;
+    const k = x.ev.kind, dist_ = d > 900 ? 'kilometr' : fmtDist(d).replace(' m', ' metrů');
+    if (k === 'closed') { say(`Pozor, za ${dist_} je zavřená silnice. Hledám objížďku.`, 2, true); rerouteAvoid(); return; }
+    const what = { acc: 'nehoda', broken: 'porouchané auto', works: 'práce na silnici', jam: 'kolona', warn: 'něco na silnici' }[k];
+    say(`Pozor, za ${dist_} je ${what}. Pojedeme opatrně.`, 2, true);
+  }
+}
+async function rerouteAvoid() {
+  if (!gps && nav.mode === 'gps') return;
+  const from = nav.mode === 'gps' ? gps.p : shown.p;
+  try {
+    const alts = await fetchRoutes(from, goalPt.p, true);
+    const ok = alts.find(r => !hitsClosure(r.path));
+    if (!ok) { toast('Objížďku jsem nenašel, pojedeme opatrně.'); return; }
+    route = ok; showRoute(); Object.assign(nav, { along: 0, idx: 0, step: 1, said: {}, off: 0, target: 0 });
+  } catch (e) {}
+}
+
+/* ---- nastavení ---- */
+function openSettings() {
+  $('setKey').value = traffic.key; $('setOn').checked = traffic.on;
+  $('setStatus').textContent = traffic.key ? (traffic.status || '') : 'Bez klíče se doprava nezobrazuje. Scénky si můžeš vyzkoušet tlačítkem níž.';
+  $('settings').style.display = 'grid';
+}
+$('qset').onclick = openSettings;
+$('setClose').onclick = () => $('settings').style.display = 'none';
+$('settings').onclick = e => { if (e.target.id === 'settings') $('settings').style.display = 'none'; };
+$('setSave').onclick = async () => {
+  const k = $('setKey').value.trim(); traffic.on = $('setOn').checked; store.set('tton', traffic.on ? '1' : '0');
+  if (!k) { traffic.key = ''; store.set('ttkey', ''); enableTraffic(); $('setStatus').textContent = 'Klíč smazán.'; return; }
+  $('setStatus').textContent = 'Zkouším klíč…';
+  const r = await testKey(k);
+  if (r === 'bad') { $('setStatus').textContent = '❌ Tento klíč TomTom nepřijal. Zkontroluj, že je zkopírovaný celý.'; return; }
+  traffic.key = k; store.set('ttkey', k); enableTraffic();
+  traffic.status = r === 'ok' ? '✅ Klíč funguje, doprava je zapnutá.' : '⚠️ Klíč je uložený, ale TomTom teď neodpovídá. Zkusí se to znovu.';
+  $('setStatus').textContent = traffic.status;
+};
+$('setDemo').onclick = () => {
+  if (map.getZoom() < 13.5) { toast('Nejdřív si přibliž nějakou ulici, scénky se postaví tam.'); return; }
+  scanWorld();
+  const c = map.getCenter().toArray(), cand = life.roads.filter(r => r.path.len > 120).sort((a, b) => dist(a.path.at(a.path.len / 2).p, c) - dist(b.path.at(b.path.len / 2).p, c));
+  const big = cand.filter(r => /motorway|trunk|primary|secondary/.test(r.cls));
+  const used = new Set(), take = arr => { const r = arr.find(x => !used.has(x)); if (r) used.add(r); return r; };
+  const mk = (r, kind, desc, delay) => r && traffic.demo.push({ kind, p: r.c[0], c: r.c, desc, delay, mag: 2, key: 'demo' + traffic.demo.length, demo: true });
+  traffic.demo = []; traffic.demoJam = [];
+  const j = take(big.length ? big : cand); if (j) { mk(j, 'jam', 'Ukázka: kolona', 420); traffic.demoJam.push(j.c); }
+  const ar = take(cand); mk(ar, 'acc', 'Ukázka: nehoda, policie je na místě', 300); if (ar) traffic.demoJam.push(ar.c);
+  mk(take(cand), 'works', 'Ukázka: oprava silnice', 120);
+  mk(take(cand), 'closed', 'Ukázka: uzavřená silnice', 0);
+  scanTraffic(); scanWorld(); $('settings').style.display = 'none';
+  toast(traffic.demo.length ? 'Postavil jsem ukázkové scénky kolem středu mapy 👷' : 'Tady nejsou vhodné silnice, zkus jiné místo.');
+};
+$('setDemoX').onclick = () => { traffic.demo = []; traffic.demoJam = []; scanTraffic(); toast('Ukázka smazána.'); };
+
+window.__zm = { traffic, scanTraffic, nav, life, pickPlace, planRoute, startNav, get route() { return route; }, setStart(p) { startPt = { p, name: 'Start' }; setPins(); }, setGoal(p, n) { goalPt = { p, name: n }; setPins(); } };
 </script>
 </body>
 </html>
