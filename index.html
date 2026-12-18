@@ -801,10 +801,9 @@ function lookAround() {
   if (q(110, ['water']).length) out.push({ ctx: 'water' });
   let wood = 0; for (const [dx, dy] of [[-60, 0], [60, 0], [0, -60], [0, 60], [-50, -50], [50, 50]]) if (map.queryRenderedFeatures([pt.x + dx, pt.y + dy], { layers: ['lc-wood'] }).length) wood++;
   if (wood >= 4) out.push({ ctx: 'forest' });
-  const houses = window.__has3d && map.getZoom() >= 15
-    ? map.querySourceFeatures('omt', { sourceLayer: 'building' }).filter(f => { const g = f.geometry, c = g.type === 'Polygon' ? g.coordinates[0][0] : g.type === 'MultiPolygon' ? g.coordinates[0][0][0] : null; return c && dist(c, shown.p) < 150; }).length
-    : q(80, ['buildings']).length;
-  if (houses > 25) out.push({ ctx: 'town' });
+  /* ve 3D víme, kolik domů je v kousku mapy kolem auta (~430 × 445 m) */
+  const town = window.__housesAt && map.getZoom() >= 15 ? window.__housesAt(shown.p) > 60 : q(80, ['buildings']).length > 25;
+  if (town) out.push({ ctx: 'town' });
   return out;
 }
 /* Občas prohodí něco legračního – nikdy těsně před odbočkou. */

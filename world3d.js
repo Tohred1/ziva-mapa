@@ -17,17 +17,29 @@ function hash(str) { let h = 2166136261; for (let i = 0; i < str.length; i++) h 
 function rng(seed) { let h = seed >>> 0 || 1; return () => { h ^= h << 13; h ^= h >>> 17; h ^= h << 5; return ((h >>> 0) % 100000) / 100000; }; }
 function elev(p) { try { const e = map.queryTerrainElevation(p); return e === null || e === undefined || isNaN(e) ? null : e; } catch (e) { return null; } }
 /* výška pro vozidla: dotaz na terén je drahý, proto si ji pamatujeme po ~8 m políčkách */
-const elevCache = new Map();
-function elevFast(p) {
-  const k = Math.round(p[0] * 9000) * 100000 + Math.round(p[1] * 13000);
+let elevCache = new Map(), elevOld = new Map(), elevBudget = 40;
+function elevNode(i, j) {
+  const k = i * 100000 + j;
   let e = elevCache.get(k);
-  if (e === undefined) { e = elev(p); if (e === null) return 0; if (elevCache.size > 40000) elevCache.clear(); elevCache.set(k, e); }
+  if (e === undefined) {
+    /* na snímek jen omezený počet dotazů; jinak vezmeme starší známou výšku */
+    const o = elevOld.get(k); if (o !== undefined && elevBudget <= 0) return o;
+    elevBudget--; e = elev([i / 9000, j / 13000]); if (e === null) return o === undefined ? null : o;
+    if (elevCache.size > 40000) elevCache.clear(); elevCache.set(k, e);
+  }
   return e;
 }
+/* plynulá výška: mezi uzly mřížky dopočítáme, aby auta neposkakovala */
+function elevFast(p) {
+  const fx = p[0] * 9000, fy = p[1] * 13000, i = Math.floor(fx), j = Math.floor(fy), u = fx - i, v = fy - j;
+  const a = elevNode(i, j), b = elevNode(i + 1, j), c = elevNode(i, j + 1), d = elevNode(i + 1, j + 1);
+  if (a === null || b === null || c === null || d === null) return elev(p) || 0;
+  return (a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v;
+}
 /* výšková mřížka pro jednu buňku (každých ~35 m), mezi body dopočítáme */
-function elevGrid(west, south) {
+function* elevGrid(west, south) {
   const nx = 12, ny = 12, g = new Float32Array((nx + 1) * (ny + 1));
-  for (let j = 0; j <= ny; j++) for (let i = 0; i <= nx; i++) { const e = elev([west + CELL_X * i / nx, south + CELL_Y * j / ny]); if (e === null) return null; g[j * (nx + 1) + i] = e; }
+  for (let j = 0; j <= ny; j++) { if (j % 3 === 2) yield; for (let i = 0; i <= nx; i++) { const e = elev([west + CELL_X * i / nx, south + CELL_Y * j / ny]); if (e === null) return null; g[j * (nx + 1) + i] = e; } }
   return (p) => {
     const fx = Math.min(nx - 1e-6, Math.max(0, (p[0] - west) / CELL_X * nx)), fy = Math.min(ny - 1e-6, Math.max(0, (p[1] - south) / CELL_Y * ny));
     const i = fx | 0, j = fy | 0, u = fx - i, v = fy - j, r = nx + 1;
@@ -61,12 +73,13 @@ const layer = {
     /* v noci svítí okna */
     const n = window.__fx ? window.__fx.night : 0;
     if (n !== W.night) { W.night = n; hemi.intensity = 1.5 - n * 0.5; sun.intensity = 1.5 * (1 - n * 0.8); if (matWall) matWall.emissiveIntensity = n * 1.4; for (const m of GLOW) m.emissiveIntensity = n * 2.5; }
-    const tf = performance.now(); frameUpdate(); W.tFrame = (W.tFrame || 0) * 0.95 + (performance.now() - tf) * 0.05;
+    const tf = performance.now(); frameUpdate(); const dtf = performance.now() - tf; W.tFrame = (W.tFrame || 0) * 0.95 + dtf * 0.05; (W.tLog = W.tLog || []).push(Math.round(dtf)); if (W.tLog.length > 600) W.tLog.shift();
     const m = new THREE.Matrix4().fromArray(args.defaultProjectionData.mainMatrix);
     const o = new THREE.Matrix4().makeTranslation(W.ox, W.oy, 0).scale(new THREE.Vector3(W.s, -W.s, W.s));   // sever nahoru
     camera.projectionMatrix = m.multiply(o);
     renderer.resetState();
     renderer.render(scene, camera);
+    map.triggerRepaint();            // vozidla se hýbou pořád, mapa se musí kreslit každý snímek
   }
 };
 function setOrigin(c) {
@@ -374,24 +387,22 @@ function pip(x, y, ring) { let ins = false; for (let i = 0, j = ring.length - 1;
    BUŇKY: domy + stromy pro jeden čtverec mapy
    ===================================================================== */
 const cellKeyOf = (lng, lat) => Math.floor(lng / CELL_X) + ':' + Math.floor(lat / CELL_Y);
-function buildCell(key, feats) {
+function* buildCell(key, feats) {
   const [ix, iy] = key.split(':').map(Number), west = ix * CELL_X, south = iy * CELL_Y;
   const cen = [west + CELL_X / 2, south + CELL_Y / 2];
-  const E = elevGrid(west, south); if (!E) return false;                      // terén ještě nedorazil, zkusíme později
+  W.phase='egrid';
+  const E = yield* elevGrid(west, south); if (!E) return false;                      // terén ještě nedorazil, zkusíme později
   const [ax, ay] = merc(west, south + CELL_Y), s = mPerUnit(cen[1]);
   const toL = p => { const [x, y] = merc(p[0], p[1]); return [(x - ax) / s, -(y - ay) / s]; };
   const winter = season === 'winter';
   const walls = new Geo(true), roofs = new Geo(false), seen = new Set();
   /* domy */
-  for (const f of feats.buildings) {
-    if (f.properties.hide_3d) continue;
-    const h = Math.max(4, +f.properties.render_height || 6), minH = +f.properties.render_min_height || 0;
-    if (minH >= h) continue;
-    for (const poly of polysOf(f)) {
-      const ring = poly[0];
-      let mx = 0, my = 0; for (const p of ring) { mx += p[0]; my += p[1]; } mx /= ring.length; my /= ring.length;
-      if (mx < west || mx >= west + CELL_X || my < south || my >= south + CELL_Y) continue;
-      const k = mx.toFixed(6) + my.toFixed(6) + ring.length + ':' + minH; if (seen.has(k)) continue; seen.add(k);
+  W.phase='houses';
+  let nf = 0;
+  for (const { poly, ring, mx, my, k, h, minH } of feats.byCell.get(key) || []) {
+    if (++nf % 12 === 0) yield;
+    {
+      seen.add(k);
       if (feats.special.some(sp => dist(sp.p, [mx, my]) < sp.hide)) continue;
       let style = null;
       if (feats.keeps.has(k)) style = { kind: 'castle', keep: true };
@@ -401,6 +412,7 @@ function buildCell(key, feats) {
       addHouse(walls, roofs, poly.map(r => r.map(toL)), e, minH, h, k, winter, style);
     }
   }
+  W.phase='cover';
   /* stromy: v lesích hustě, v parcích řídce */
   const woods = [], parks = [];
   for (const f of feats.cover) {
@@ -409,12 +421,15 @@ function buildCell(key, feats) {
     if (x1 < west || x0 > west + CELL_X || y1 < south || y0 > south + CELL_Y) continue;
     (f.properties.class === 'wood' ? woods : parks).push({ ring, x0, x1, y0, y1 });
   }
+  W.phase='lines';
   /* mřížka 4 m: kde vedou silnice, koleje a sjezdovky, tam stromy nerostou */
   const GS = 4, gw = Math.ceil(CELL_X * 111320 * Math.cos(cen[1] * Math.PI / 180) / GS) + 1, gh = Math.ceil(CELL_Y * 110540 / GS) + 1, cellH = (gh - 1) * GS;
   const block = new Uint8Array(gw * gh);
   const stamp = (lx, ly, r) => { const gx = lx / GS, gy = (ly + cellH) / GS, rr = r / GS; for (let j = Math.max(0, Math.floor(gy - rr)); j <= Math.min(gh - 1, Math.ceil(gy + rr)); j++) for (let i = Math.max(0, Math.floor(gx - rr)); i <= Math.min(gw - 1, Math.ceil(gx + rr)); i++) if ((i - gx) ** 2 + (j - gy) ** 2 <= rr * rr) block[j * gw + i] = 1; };
   const inCell = (p, m) => p[0] > west - m && p[0] < west + CELL_X + m && p[1] > south - m && p[1] < south + CELL_Y + m;
+  let nl = 0;
   for (const { coords, r } of feats.lines) {
+    if (++nl % 150 === 0) yield;
     for (let i = 1; i < coords.length; i++) {
       const a = coords[i - 1], b = coords[i]; if (!inCell(a, 0.002) && !inCell(b, 0.002)) continue;
       const A = toL(a), B = toL(b), L = Math.hypot(B[0] - A[0], B[1] - A[1]), n = Math.max(1, Math.ceil(L / 2));
@@ -423,10 +438,10 @@ function buildCell(key, feats) {
   }
   const blocked = (lx, ly) => { const i = Math.round(lx / GS), j = Math.round((ly + cellH) / GS); return i >= 0 && j >= 0 && i < gw && j < gh && block[j * gw + i] === 1; };
   const R = rng(hash(key)), con = [], leaf = [];
-  const scatter = (polys, step, keep, coniferShare) => {
+  const scatter = function* (polys, step, keep, coniferShare) {
     if (!polys.length) return;
     const dx = step / (111320 * Math.cos(cen[1] * Math.PI / 180)), dy = step / 110540;
-    for (let y = south + dy / 2; y < south + CELL_Y; y += dy) for (let x = west + dx / 2; x < west + CELL_X; x += dx) {
+    for (let y = south + dy / 2; y < south + CELL_Y; y += dy) { yield; for (let x = west + dx / 2; x < west + CELL_X; x += dx) {
       const px = x + (R() - 0.5) * dx * 0.9, py = y + (R() - 0.5) * dy * 0.9;
       if (R() > keep) continue;
       if (!polys.some(q => px >= q.x0 && px <= q.x1 && py >= q.y0 && py <= q.y1 && pip(px, py, q.ring))) continue;
@@ -434,10 +449,14 @@ function buildCell(key, feats) {
       if (feats.areas.some(q => px >= q.x0 && px <= q.x1 && py >= q.y0 && py <= q.y1 && pip(px, py, q.ring))) continue;
       const e = E([px, py]); if (e === null) continue;
       (R() < coniferShare ? con : leaf).push({ x: lx, y: ly, z: e - 0.3, s: 0.75 + R() * 0.6, rot: R() * 6.28, tint: 0.82 + R() * 0.3 });
-    }
+    } }
   };
-  scatter(woods, 11, 0.95, 0.65);
-  scatter(parks, 24, 0.55, 0.25);
+  W.phase='trees';
+  yield* scatter(woods, 11, 0.95, 0.65);
+  yield* scatter(parks, 24, 0.55, 0.25);
+  yield;
+  if (W.season !== season) return false;     // mezitím se přepnulo léto/zima
+  W.phase='mesh';
   const objs = [];
   if (walls.p.length) {
     objs.push(new THREE.Mesh(walls.build(), matWall));
@@ -456,12 +475,19 @@ function dropCell(cell) {
   for (const o of cell.objs) { root.remove(o); o.geometry && !o.isInstancedMesh && o.geometry !== treeKinds.conifer && o.geometry !== treeKinds.leafy && o.geometry.dispose(); if (o.isInstancedMesh) o.dispose(); }
   W.cells.delete(cell.key);
 }
-function resetWorld() { for (const c of [...W.cells.values()]) dropCell(c); treeKinds = treeGeometries(season === 'winter'); W.season = season; }
+function resetWorld() { job = null; for (const c of [...W.cells.values()]) dropCell(c); treeKinds = treeGeometries(season === 'winter'); W.season = season; }
 
 /* Každé ~2 s: postavit chybějící buňky v okolí, zahodit vzdálené. */
-let lastScan = 0, pending = false;
+let lastScan = 0, job = null; W.fail = new Map();
+/* Práce se dělí na malé kousky; každý snímek jí věnujeme jen pár milisekund, aby se nic nesekalo. */
+function runJob(budget) {
+  if (!job) return;
+  const end = performance.now() + budget;
+  try { while (performance.now() < end) { const t = performance.now(); const r = job.next(); const d = performance.now() - t; if (d > 8) { (W.slow = W.slow || []).push(W.phase + ':' + Math.round(d)); if (W.slow.length > 50) W.slow.shift(); } if (r.done) { job = null; return; } } }
+  catch (e) { console.warn('3D svět', e); job = null; }
+}
 function scanCells(now) {
-  if (now - lastScan < 1800 || pending) return; lastScan = now;
+  if (job || now - lastScan < 1500) return; lastScan = now;
   if (map.getZoom() < MIN_Z || !map.isSourceLoaded('omt') || !map.isSourceLoaded('dem')) return;
   if (W.season !== season) resetWorld();
   const pk = map.getSource('pistes') ? map.querySourceFeatures('pistes').length : 0;
@@ -473,59 +499,86 @@ function scanCells(now) {
   const rx = Math.ceil(1100 / (CELL_X * 111320 * Math.cos(c.lat * Math.PI / 180))), ry = Math.ceil(1100 / (CELL_Y * 110540));
   const cx = Math.floor(c.lng / CELL_X), cy = Math.floor(c.lat / CELL_Y);
   for (let dx = -rx; dx <= rx; dx++) for (let dy = -ry; dy <= ry; dy++) {
-    const k = (cx + dx) + ':' + (cy + dy); if (W.cells.has(k)) continue;
+    const k = (cx + dx) + ':' + (cy + dy); if (W.cells.has(k) || now - (W.fail.get(k) || -1e9) < 5000) continue;
     const mid = [(cx + dx + 0.5) * CELL_X, (cy + dy + 0.5) * CELL_Y], d = dist(mid, cen); if (d < 1300) want.push({ k, d });
   }
-  const tq = performance.now();
+  /* nová dlaždice terénu? chvíli počkáme, až dorazí všechny, pak zpřesníme výšky */
+  const demNew = W.demAt && now - W.demAt > 1500;
+  if (demNew) { W.demAt = 0; elevOld = elevCache; elevCache = new Map(); for (const L of W.lifts.values()) L.stale = true; for (const sp of SPECIAL) if (sp.obj) sp.obj.stale = true; }
+  /* nic nového a nic nechybí: nemusíme nic dělat */
+  if (!want.length && !demNew && !(W.omtNew && now - (W.lastFull || 0) > 4000)) return;
+  W.omtNew = false; W.lastFull = now;
+  job = scanJob(want, cen, demNew);
+}
+function* scanJob(want, cen, demNew) {
+  W.phase='qb';
   const feats = { buildings: map.querySourceFeatures('omt', { sourceLayer: 'building' }), cover: [] };
+  yield;
+  W.phase='count';
   /* dorazily mezitím podrobnější dlaždice? buňku s chybějícími domy postavíme znovu */
-  const cnt = new Map(), uniq = new Set();
+  /* domy roztřídíme podle buněk: každá buňka pak prochází jen ty svoje */
+  const byCell = new Map(), uniq = new Set(); let nb = 0;
   for (const f of feats.buildings) {
+    if (++nb % 30 === 0) yield;
     if (f.properties.hide_3d) continue;
-    const minH = +f.properties.render_min_height || 0; if (minH >= Math.max(4, +f.properties.render_height || 6)) continue;
+    const h = Math.max(4, +f.properties.render_height || 6), minH = +f.properties.render_min_height || 0; if (minH >= h) continue;
     for (const poly of polysOf(f)) { const ring = poly[0]; let mx = 0, my = 0; for (const p of ring) { mx += p[0]; my += p[1]; } mx /= ring.length; my /= ring.length;
-      const k = mx.toFixed(6) + my.toFixed(6) + ring.length + ':' + minH; if (uniq.has(k)) continue; uniq.add(k);
-      const ck = cellKeyOf(mx, my); cnt.set(ck, (cnt.get(ck) || 0) + 1); }
+      const k = Math.round(mx * 1e6) + ':' + Math.round(my * 1e6) + ':' + ring.length + ':' + minH; if (uniq.has(k)) continue; uniq.add(k);
+      const ck = cellKeyOf(mx, my); let l = byCell.get(ck); if (!l) byCell.set(ck, l = []); l.push({ poly, ring, mx, my, k, h, minH }); }
   }
+  feats.byCell = byCell;
+  const cnt = { get: k => (byCell.get(k) || []).length };
+  yield;
   W.rebuilt = W.rebuilt || new Map();
-  const demNew = W.demDirty; W.demDirty = false;
-  for (const cell of [...W.cells.values()]) if (((cnt.get(cell.key) || 0) > cell.nb || (demNew && (() => { const [ix, iy] = cell.key.split(':').map(Number), pr = probeOf(ix * CELL_X, iy * CELL_Y); return pr.some((e, i) => Math.abs(e - cell.probe[i]) > 2); })())) && (W.rebuilt.get(cell.key) || 0) < 6) { W.rebuilt.set(cell.key, (W.rebuilt.get(cell.key) || 0) + 1); dropCell(cell); want.push({ k: cell.key, d: dist(cell.cen, cen) }); }
+  const redo = [];
+  for (const cell of [...W.cells.values()]) {
+    if ((W.rebuilt.get(cell.key) || 0) >= 6) continue;
+    let bad = (cnt.get(cell.key) || 0) > cell.nb;
+    if (!bad && demNew) { yield; const [ix, iy] = cell.key.split(':').map(Number), pr = probeOf(ix * CELL_X, iy * CELL_Y); bad = pr.some((e, i) => Math.abs(e - cell.probe[i]) > 2); }
+    if (bad) { W.rebuilt.set(cell.key, (W.rebuilt.get(cell.key) || 0) + 1); redo.push(cell); want.push({ k: cell.key, d: dist(cell.cen, cen) }); }
+  }
   if (!want.length) return;
   want.sort((a, b) => a.d - b.d);
   feats.lines = []; feats.areas = []; feats.castles = []; feats.churches = []; feats.keeps = new Set(); feats.special = SPECIAL;
   const seenPoi = new Set();
-  for (const f of map.querySourceFeatures('omt', { sourceLayer: 'poi' })) {
+  yield;
+  W.phase='poi';
+  for (const f of map.querySourceFeatures('omt', { sourceLayer: 'poi', filter: ['in', ['get', 'class'], ['literal', ['castle', 'place_of_worship']]] })) {
     const pr = f.properties, c = f.geometry.coordinates, k = c[0].toFixed(5) + c[1].toFixed(5); if (seenPoi.has(k)) continue; seenPoi.add(k);
     if (pr.class === 'castle' && (pr.subclass === 'castle' || pr.subclass === 'ruins') && !/palác|palais|dům|vila|villa|letohrádek/i.test(pr.name || '')) feats.castles.push({ p: c, r: 70 });
     else if (pr.class === 'place_of_worship' && pr.subclass === 'christian') feats.churches.push({ p: c });
   }
   /* hradní věž dostane budova, ve které hrad je, jinak ta nejbližší */
   if (feats.castles.length) {
-    const best = feats.castles.map(() => ({ d: 61, k: null }));
-    for (const f of feats.buildings) { const h = Math.max(4, +f.properties.render_height || 6), minH = +f.properties.render_min_height || 0; for (const poly of polysOf(f)) {
-      const ring = poly[0]; let mx = 0, my = 0; for (const p of ring) { mx += p[0]; my += p[1]; } mx /= ring.length; my /= ring.length;
-      const k = mx.toFixed(6) + my.toFixed(6) + ring.length + ':' + minH;
-      feats.castles.forEach((c, i) => { const d = pip(c.p[0], c.p[1], ring) ? 0 : dist(c.p, [mx, my]); if (d < best[i].d) best[i] = { d, k }; });
-    } }
-    for (const b of best) if (b.k) feats.keeps.add(b.k);
+    for (const c of feats.castles) {
+      let best = { d: 61, k: null }; const cx = Math.floor(c.p[0] / CELL_X), cy = Math.floor(c.p[1] / CELL_Y);
+      for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (const b of byCell.get((cx + dx) + ':' + (cy + dy)) || []) {
+        const d = pip(c.p[0], c.p[1], b.ring) ? 0 : dist(c.p, [b.mx, b.my]); if (d < best.d) best = { d, k: b.k };
+      }
+      if (best.k) feats.keeps.add(best.k);
+    }
   }
   const RAD = { motorway: 12, trunk: 11, primary: 9, secondary: 8, tertiary: 7, minor: 5, service: 4, rail: 5, transit: 4, track: 2.2, raceway: 6 };
   const addLine = (g, r) => { if (!g) return; if (g.type === 'LineString') feats.lines.push({ coords: g.coordinates, r }); else if (g.type === 'MultiLineString') for (const c of g.coordinates) feats.lines.push({ coords: c, r }); };
-  for (const f of map.querySourceFeatures('omt', { sourceLayer: 'transportation' })) { const r = RAD[f.properties.class]; if (r) addLine(f.geometry, r); }
+  yield;
+  W.phase='tr';
+  for (const f of map.querySourceFeatures('omt', { sourceLayer: 'transportation', filter: ['in', ['get', 'class'], ['literal', Object.keys(RAD)]] })) { const r = RAD[f.properties.class]; if (r) addLine(f.geometry, r); }
   if (map.getSource('pistes')) for (const f of map.querySourceFeatures('pistes')) {
     if (f.geometry.type === 'Polygon') { const ring = f.geometry.coordinates[0]; let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity; for (const p of ring) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); } feats.areas.push({ ring, x0, x1, y0, y1 }); }
     else addLine(f.geometry, 20);
   }
-  for (const f of map.querySourceFeatures('omt', { sourceLayer: 'landcover' })) { const cl = f.properties.class, sub = f.properties.subclass; if (cl === 'wood' || (cl === 'grass' && /park|garden|cemetery|village_green/.test(sub || ''))) feats.cover.push(f); }
-  W.tQuery = Math.round(performance.now() - tq);
-  /* stavíme po jedné buňce na snímek, ať se nic nezasekne */
-  pending = true; let i = 0;
-  const step = () => {
-    if (i >= want.length || i >= 6) { pending = false; return; }
-    const t0 = performance.now(); try { buildCell(want[i].k, feats); } catch (e) { console.warn('buňka', e); } W.tBuild = Math.round(performance.now() - t0);
-    i++; requestAnimationFrame(step);
-  };
-  step();
+  yield;
+  W.phase='lc';
+  for (const f of map.querySourceFeatures('omt', { sourceLayer: 'landcover', filter: ['in', ['get', 'class'], ['literal', ['wood', 'grass']]] })) { const cl = f.properties.class, sub = f.properties.subclass; if (cl === 'wood' || (cl === 'grass' && /park|garden|cemetery|village_green/.test(sub || ''))) feats.cover.push(f); }
+  yield;
+  /* stavíme buňku po buňce (nejbližší první); stará buňka zmizí, až je hotová nová */
+  for (const w of want.slice(0, 8)) {
+    const old = W.cells.get(w.k);
+    if (old) W.cells.delete(w.k);
+    const ok = yield* buildCell(w.k, feats);
+    if (!ok) W.fail.set(w.k, performance.now()); else W.fail.delete(w.k);
+    if (old) { if (ok) { W.cells.set(w.k, W.cells.get(w.k)); for (const o of old.objs) { root.remove(o); if (o.isInstancedMesh) o.dispose(); else if (o.geometry !== treeKinds.conifer && o.geometry !== treeKinds.leafy) o.geometry.dispose(); } } else W.cells.set(w.k, old); }
+  }
 }
 
 /* =====================================================================
@@ -611,7 +664,7 @@ const vScale = z => Math.min(5, Math.max(1.6, Math.pow(2, 18.4 - z)));
 const SCALE = { car: 1, taxi: 1, police: 1, wreck: 1, bus: 0.8, fire: 0.85, tractor: 1, train: 0.7, plane: 0.9, cabin: 1, chair: 1.1, skier: 1.6, cop: 1.4, worker: 1.4, cone: 1.4, barrier: 1.2, noentry: 1.2, triangle: 1.4, digger: 0.9, roller: 0.9 };
 const _M = new THREE.Matrix4(), _Q = new THREE.Quaternion(), _Q2 = new THREE.Quaternion(), _S = new THREE.Vector3(), _T = new THREE.Vector3(), _Z = new THREE.Vector3(0, 0, 1), _Y = new THREE.Vector3(0, 1, 0);
 function frameUpdate() {
-  const now = performance.now(); scanCells(now); updateLifts(); updateSpecials();
+  const now = performance.now(); elevBudget = 40; scanCells(now); runJob(4); updateLifts(); updateSpecials();
   for (const n in MODELS) for (const im of MODELS[n].meshes) im.count = 0;
   const z = map.getZoom(), k = vScale(z), blink = Math.floor(now / 400) % 2;
   const items = (window.__feats || []).slice();
@@ -664,8 +717,9 @@ function updateLifts() {
 function init() {
   try {
     map.addLayer(layer, 'peaks');
-    map.on('sourcedata', e => { if (e.sourceId === 'dem' && e.tile) { W.demDirty = true; elevCache.clear(); for (const L of W.lifts.values()) L.stale = true; for (const sp of SPECIAL) if (sp.obj) sp.obj.stale = true; } });
+    map.on('sourcedata', e => { if (!e.tile) return; if (e.sourceId === 'dem') W.demAt = performance.now(); else if (e.sourceId === 'omt') W.omtNew = true; });
     /* od přiblížení 15 přebírá 3D svět: ploché značky, kvádry a vzor lesa se schovají */
+    window.__housesAt = p => { const c = W.cells.get(cellKeyOf(p[0], p[1])); return c ? c.nb : 0; };
     window.__world3dSet = on => {
       W.on = on;
       window.__has3d = on ? icon => !!modelFor(icon) : null;
@@ -675,7 +729,7 @@ function init() {
       map.triggerRepaint();
     };
     window.__world3dSet(localStorage.getItem('zm.w3d') !== '0');
-    window.__world3d = W; W.dbg = { buildCell, cellKeyOf, polysOf, SPECIAL, get root() { return root; }, get camera() { return camera; }, THREE };
+    window.__world3d = W; W.dbg = { scanJob, get W() { return W; }, buildCell, cellKeyOf, polysOf, SPECIAL, get root() { return root; }, get camera() { return camera; }, THREE };
   } catch (e) { console.warn('3D svět se nepodařilo zapnout', e); }
 }
 if (window.__mapReady) init(); else map.once('load', init);
