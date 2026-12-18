@@ -143,6 +143,9 @@
   <div class="seg"><button class="btn" id="setSave">Uložit</button></div>
   <h3>3D svět</h3>
   <label class="chk"><input type="checkbox" id="set3d"> Domečky, stromy a vozidla ve 3D (při velkém přiblížení). Na slabším telefonu můžeš vypnout.</label>
+  <h3>Den, noc a počasí</h3>
+  <label class="chk">Den a noc: <select id="setDay"><option value="auto">podle skutečného času</option><option value="day">vždycky den</option><option value="night">vždycky noc</option></select></label>
+  <label class="chk"><input type="checkbox" id="setWx"> Skutečné počasí (déšť, sníh, bouřka) – data <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a></label>
   <h3>Vyzkoušet scénky</h3>
   <p class="help">Postaví ukázkovou nehodu, opravu, uzavírku a kolonu kolem středu mapy, i bez klíče.</p>
   <div class="seg"><button class="btn alt" id="setDemo">👷 Ukázat scénky</button><button class="btn alt" id="setDemoX">Smazat ukázku</button></div>
@@ -1497,6 +1500,7 @@ $('setDemoX').onclick = () => { traffic.demo = []; traffic.demoJam = []; scanTra
 
 window.__zm = { traffic, scanTraffic, nav, life, pickPlace, planRoute, startNav, get route() { return route; }, setStart(p) { startPt = { p, name: 'Start' }; setPins(); }, setGoal(p, n) { goalPt = { p, name: n }; setPins(); } };
 </script>
+<script src="effects.js"></script>
 <script type="module" src="world3d.js"></script>
 </body>
 </html>
