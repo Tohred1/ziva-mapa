@@ -225,7 +225,7 @@
 
   /* ---------- kreslení ---------- */
   /* štítek s číslem linky (barva podle druhu vozidla) */
-  function badge(kind, colHex, line) {
+  function badgeCanvas(kind, colHex, line) {
     const K = KIND[kind], txt = String(line), w = 34 + txt.length * 13, h = 30, r = 2;
     const c = document.createElement('canvas'); c.width = w * r; c.height = (h + 6) * r; const g = c.getContext('2d'); g.scale(r, r);
     g.fillStyle = 'rgba(0,0,0,.25)'; g.beginPath(); g.roundRect(2, 4, w - 4, h, 9); g.fill();
@@ -233,8 +233,11 @@
     g.fillStyle = '#fff'; g.beginPath(); g.moveTo(w / 2 - 5, h); g.lineTo(w / 2 + 5, h); g.lineTo(w / 2, h + 5); g.fill();
     g.font = '15px system-ui, sans-serif'; g.textBaseline = 'middle'; g.fillText(K.ico, 7, h / 2 + 1);
     g.font = "700 16px 'Baloo 2', system-ui, sans-serif"; g.fillStyle = '#fff'; g.fillText(txt, 27, h / 2 + 2);
-    return { width: c.width, height: c.height, data: g.getImageData(0, 0, c.width, c.height).data };
+    return c;
   }
+  function badge(kind, colHex, line) { const c = badgeCanvas(kind, colHex, line); return { width: c.width, height: c.height, data: c.getContext('2d').getImageData(0, 0, c.width, c.height).data }; }
+  const URLS = new Map();                             // štítek → obrázek pro HTML štítky
+  const badgeUrl = (o, key) => { let u = URLS.get(key); if (!u) { u = badgeCanvas(o.kind, o.col, o.line).toDataURL(); URLS.set(key, u); } return u; };
   map.on('styleimagemissing', e => {
     const m = /^pidb-(\w+)-([0-9a-fA-F]{6})-(.+)$/.exec(e.id); if (!m || !KIND[m[1]]) return;
     map.addImage(e.id, badge(m[1], m[2], m[3]), { pixelRatio: 2 });
@@ -245,7 +248,8 @@
     map.addLayer({ id: 'transit', type: 'symbol', source: 'transit', minzoom: 12,
       layout: { 'icon-image': ['get', 'b'], 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-anchor': 'bottom',
         'icon-size': ['interpolate', ['linear'], ['zoom'], 12, 0.55, 14, 0.8, 16, 1],
-        'icon-offset': ['step', ['zoom'], ['literal', [0, 0]], 15, ['literal', [0, -16]]], 'symbol-sort-key': ['get', 'o'] } });
+        'icon-offset': ['step', ['zoom'], ['literal', [0, 0]], 15, ['literal', [0, -16]]], 'symbol-sort-key': ['get', 'o'] },
+      paint: { 'icon-opacity': ['case', ['==', ['get', 'd'], 1], 0.35, 1] } });
   }
 
   /* ---------- štítek se stavem MHD (ať je hned vidět, jestli data chodí) ---------- */
@@ -268,22 +272,35 @@
     else { const age = Math.round((Date.now() - T.last) / 1000); t = `🚋 MHD živě · ${T.v.size} spojů` + (age > 90 ? ` · ${Math.round(age / 60)} min staré` : ''); }
     if (t !== chipTxt) { chipTxt = t; chip.textContent = t; chip.style.display = t ? 'block' : 'none'; }
     chip.classList.toggle('warn', warn);
+    if (T.routeOn) { const sh = $('sheet'); rchip.style.display = sh && sh.style.display === 'block' ? 'none' : 'block'; }
   }
-  setInterval(updChip, 1000);
+  setInterval(updChip, 300);
 
+  /* vrstva pro HTML štítky (nad mapou, pod tlačítky) */
+  const box = document.createElement('div'); box.id = 'pidbox';
+  const bcss = document.createElement('style');
+  bcss.textContent = `#pidbox { position:absolute; inset:0; overflow:hidden; pointer-events:none; }
+    #pidbox img.pidb { position:absolute; left:0; top:0; pointer-events:auto; cursor:pointer; transform-origin:50% 100%; will-change:transform; user-select:none; -webkit-user-drag:none; }`;
+  document.head.appendChild(bcss);
+  map.getCanvasContainer().appendChild(box);
+  const domEls = new Map(), domSeen = new Set();
   let lastSet = 0, lastStep = performance.now();
   function frame() {
     requestAnimationFrame(frame);
     const now = performance.now(), z = map.getZoom(), show = T.on && T.key && T.v.size && z >= 12;
     window.__transitLive = !!(show && inBox(map.getCenter()));
-    if (!show) { if (T.drawn) { const s = map.getSource('transit'); s && s.setData({ type: 'FeatureCollection', features: [] }); T.drawn = false; window.__transit3d = []; } return; }
-    /* při malém přiblížení stačí štítky posouvat 5× za vteřinu */
-    if (z < 14 && now - lastSet < 200) return;
-    lastSet = now;
+    if (!show) { if (domEls.size) { for (const el of domEls.values()) el.remove(); domEls.clear(); } if (T.drawn) { const s = map.getSource('transit'); s && s.setData({ type: 'FeatureCollection', features: [] }); T.drawn = false; window.__transit3d = []; } return; }
+    /* 3D modely posouváme v každém snímku (to je levné), štítky s čísly jen 4–6× za vteřinu:
+       každá změna štítků znamená přepočet celé vrstvy v MapLibre a ten mapu zpomaloval */
+    /* Štítky s čísly: při přiblížení (od z14) jsou to obyčejné prvky stránky, které se jen posouvají –
+       to prohlížeč zvládá skoro zadarmo. Při oddálení je jich moc, tak je kreslí mapa, ale jen jednou za vteřinu. */
+    const dom = z >= 14, need3d = z >= 14.5 && window.__has3d, layerDue = !dom && (now - lastSet >= 1000 || T.selDirty);
+    if (!dom && !layerDue) return followCam();
     const dt = Math.min(1000, now - lastStep); lastStep = now;
     const bd = map.getBounds(), pad = 0.006, w = bd.getWest() - pad, e = bd.getEast() + pad, s = bd.getSouth() - pad, n = bd.getNorth() + pad;
-    const feats = [], f3 = [];
-    want.clear();
+    const feats = layerDue ? [] : null, f3 = [];
+    const cw = box.clientWidth, chh = box.clientHeight, sc = z >= 16 ? 1 : 0.8 + (z - 14) * 0.1, off = z >= 15 ? 16 : 0;
+    want.clear(); domSeen.clear();
     for (const o of T.v.values()) {
       const q = o.disp;
       if (q[0] < w || q[0] > e || q[1] < s || q[1] > n) { o.p = null; continue; }
@@ -292,13 +309,32 @@
       /* směr: podle trasy / pohybu, když vozidlo jede, jinak podle údaje z dat */
       const mv = o.moving && o.moveBrg != null ? o.moveBrg : (o.dataBrg ?? o.brg);
       o.brg = (o.brg + (((mv - o.brg) % 360 + 540) % 360 - 180) * Math.min(1, dt / 400) + 360) % 360;
-      const p = o.p = o.disp;
-      feats.push({ type: 'Feature', geometry: { type: 'Point', coordinates: p }, properties: { b: 'pidb-' + o.kind + '-' + o.col + '-' + o.line, id: o.id, o: o.id === T.sel ? 0 : o.kind === 'tram' ? 1 : 2 } });
-      f3.push({ geometry: { coordinates: p }, properties: { icon: 'pid-' + o.kind, brg: o.brg, tint: '#' + o.col } });
+      const p = o.p = o.disp, key = o.kind + o.col + o.line;
+      if (feats) feats.push({ type: 'Feature', geometry: { type: 'Point', coordinates: p }, properties: { b: 'pidb-' + o.kind + '-' + o.col + '-' + o.line, id: o.id, o: o.id === T.sel ? 0 : o.kind === 'tram' ? 1 : 2, d: T.routeOn && o.id !== T.sel ? 1 : 0 } });
+      if (need3d) f3.push({ geometry: { coordinates: p }, properties: { icon: 'pid-' + o.kind, brg: o.brg, tint: '#' + o.col } });
+      if (dom) {
+        const pt = map.project(p);
+        if (pt.x < -60 || pt.y < -60 || pt.x > cw + 60 || pt.y > chh + 60) continue;
+        let el = domEls.get(o.id);
+        if (!el) { el = document.createElement('img'); el.className = 'pidb'; el.draggable = false; el._id = o.id; box.appendChild(el); domEls.set(o.id, el); }
+        if (el._k !== key) { el._k = key; el.src = badgeUrl(o, key); el.onload = () => { el._w = el.naturalWidth / 2; el._h = el.naturalHeight / 2; el.style.width = el._w + 'px'; }; }
+        const ew = el._w || 60, eh = el._h || 36;
+        el.style.transform = `translate(${(pt.x - ew / 2).toFixed(1)}px,${(pt.y - eh - off).toFixed(1)}px) scale(${sc.toFixed(2)})`;
+        const zi = o.id === T.sel ? 3 : o.kind === 'tram' ? 2 : 1; if (el._z !== zi) { el._z = zi; el.style.zIndex = zi; }
+        const op = T.routeOn && o.id !== T.sel ? '0.35' : ''; if (el._op !== op) { el._op = op; el.style.opacity = op; }   /* vybraná linka vynikne */
+        domSeen.add(o.id);
+      }
     }
     window.__transit3d = f3;
+    for (const [id, el] of domEls) if (!domSeen.has(id)) { el.remove(); domEls.delete(id); }
+    if (dom !== T.domMode) { T.domMode = dom; if (map.getLayer('transit')) map.setLayoutProperty('transit', 'visibility', dom ? 'none' : 'visible'); }
+    const at = $('attrPid'); if (at) at.style.display = (feats ? feats.length : domSeen.size) ? '' : 'none';
+    if (!feats) return followCam();
+    lastSet = now; T.selDirty = false;
     const src = map.getSource('transit'); if (src) { src.setData({ type: 'FeatureCollection', features: feats }); T.drawn = true; }
-    const at = $('attrPid'); if (at) at.style.display = feats.length ? '' : 'none';
+    followCam();
+  }
+  function followCam() {
     /* kamera sleduje vybraný spoj */
     if (T.follow && !(window.__zm && __zm.nav && __zm.nav.mode)) {
       const o = T.v.get(T.follow);
@@ -330,24 +366,38 @@
       for (const st of t.stops || []) fc.features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: st.p }, properties: { c, n: st.name } });
     }
     map.getSource('pidroute').setData(fc);
+    const K = KIND[o.kind]; rchip.textContent = `${K.ico} ${o.line} · ✖ Skrýt trasu`; rchip.style.background = c; rchip.style.display = t ? 'block' : 'none'; T.routeOn = !!t; T.selDirty = true;
   }
-  function hideRoute() { T.sel = null; const s = map.getSource('pidroute'); s && s.setData({ type: 'FeatureCollection', features: [] }); }
+  /* štítek „skrýt trasu“ – trasa zůstane na mapě, dokud ji sám nevypneš */
+  const rchip = document.createElement('div'); rchip.id = 'routechip'; document.body.appendChild(rchip);
+  const rcss = document.createElement('style');
+  rcss.textContent = `#routechip { position:absolute; left:50%; transform:translateX(-50%); bottom:calc(26px + env(safe-area-inset-bottom)); z-index:4; color:#fff; border:3px solid #fff;
+    border-radius:20px; padding:6px 16px; font:700 16px 'Baloo 2', system-ui, sans-serif; display:none; cursor:pointer; box-shadow:0 3px 10px rgba(0,0,0,.3); white-space:nowrap; }`;
+  document.head.appendChild(rcss);
+  rchip.onclick = () => { T.follow = null; hideRoute(); };
+  function hideRoute() { T.sel = null; T.selDirty = true; T.routeOn = false; rchip.style.display = 'none'; const s = map.getSource('pidroute'); s && s.setData({ type: 'FeatureCollection', features: [] }); }
 
   /* ---------- ťuknutí na vozidlo ---------- */
   window.__transitClick = pt => {
     if (!T.v.size || !map.getLayer('transit')) return false;
     let best = null, bd = 28;
-    for (const o of T.v.values()) {
+    if (T.domMode) {                                   /* HTML štítky: trefil se do některého? */
+      const r0 = map.getCanvasContainer().getBoundingClientRect();
+      for (const el of domEls.values()) { const r = el.getBoundingClientRect(), x = pt.x + r0.left, y = pt.y + r0.top;
+        if (x >= r.left - 4 && x <= r.right + 4 && y >= r.top - 4 && y <= r.bottom + 4 && (!best || +el.style.zIndex > best.z)) best = { o: T.v.get(el._id), z: +el.style.zIndex }; }
+      best = best && best.o;
+    }
+    if (!best) for (const o of T.v.values()) {          /* jinak nejbližší vozidlo (i ťuk přímo na 3D model) */
       if (!o.p) continue;
-      const q = map.project(o.p), d = Math.hypot(q.x - pt.x, q.y - pt.y - (map.getZoom() >= 15 ? -12 : -14));
+      const q = map.project(o.p), d = Math.hypot(q.x - pt.x, q.y - pt.y - (T.domMode ? 0 : -14));
       if (d < bd) { bd = d; best = o; }
     }
-    if (!best) return false;
+    if (!best) { if (T.sel) { T.follow = null; hideRoute(); sheet(''); return true; } return false; }   /* ťuk mimo spoj trasu schová */
     showVehicle(best); return true;
   };
   async function showVehicle(o) {
     const K = KIND[o.kind];
-    T.sel = o.id;
+    T.sel = o.id; T.selDirty = true;
     const head = `<h2>${K.ico} ${K.name[0].toUpperCase() + K.name.slice(1)} ${esc(o.line)}</h2>`;
     const buttons = `<div class="row"><button class="btn" id="tvF">👀 Sledovat</button><button class="btn" id="tvR">🗺️ Celá trasa</button><button class="btn alt" id="tvX">Zavřít</button></div>`;
     sheet(head + '<p id="tvInfo">Zjišťuji, kam jede…</p>' + buttons);
@@ -361,7 +411,13 @@
     };
     const h = { headers: { 'X-Access-Token': T.key } };
     /* trasa linky na mapě */
-    loadTrip(o.trip, true).then(t => { if (T.sel !== o.id) return; showRouteOf(o, t); if (t) { if (!o.sh) attachShape(o); } else { const b = $('tvR'); b && (b.style.display = 'none'); } }).catch(() => {});
+    /* nejdřív čára trasy (bývá už stažená), zastávky dorazí chvilku po ní */
+    loadTrip(o.trip, false).then(t => {
+      if (T.sel !== o.id) return; showRouteOf(o, t);
+      if (!t) { const b = $('tvR'); b && (b.style.display = 'none'); return; }
+      if (!o.sh) attachShape(o);
+      return loadTrip(o.trip, true).then(t2 => { if (T.sel === o.id && t2) showRouteOf(o, t2); });
+    }).catch(() => {});
     try {
       const j = await (await fetch(`${API}/v2/vehiclepositions/${encodeURIComponent(o.trip)}?preferredTimezone=Europe/Prague`, h)).json();
       const pr = j.properties || {}, lp = pr.last_position || {}, trip = pr.trip || {}, gt = trip.gtfs || {};
