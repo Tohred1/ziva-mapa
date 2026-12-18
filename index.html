@@ -141,6 +141,14 @@
   <label class="chk"><input type="checkbox" id="setOn"> Zobrazovat dopravu na mapě</label>
   <p id="setStatus" class="help"></p>
   <div class="seg"><button class="btn" id="setSave">Uložit</button></div>
+  <h3>Skutečná MHD (Praha a okolí)</h3>
+  <p class="help">Autobusy, tramvaje, trolejbusy a vlaky PID tam, kde opravdu právě jsou. Data poskytuje Golemio zdarma:
+    <br>1. Zaregistruj se na <a href="https://api.golemio.cz/api-keys" target="_blank" rel="noopener">api.golemio.cz/api-keys</a> a vygeneruj si klíč.
+    <br>2. Vlož ho sem. Stahuje se asi 130 kB každých 20 s, jen když se díváš na Prahu a okolí.</p>
+  <input id="setGol" type="text" placeholder="Klíč Golemio" autocomplete="off" spellcheck="false">
+  <label class="chk"><input type="checkbox" id="setGolOn"> Zobrazovat skutečnou MHD</label>
+  <p id="setGolStatus" class="help"></p>
+  <div class="seg"><button class="btn" id="setGolSave">Uložit</button></div>
   <h3>3D svět</h3>
   <label class="chk"><input type="checkbox" id="set3d"> Domečky, stromy a vozidla ve 3D (při velkém přiblížení). Na slabším telefonu můžeš vypnout.</label>
   <h3>Den, noc a počasí</h3>
@@ -153,7 +161,7 @@
 </div></div>
 <div id="bubble"><span class="face"></span><span class="txt"></span></div>
 <div id="toast"></div>
-<div id="attr">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> · <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> · OSRM · Photon</div>
+<div id="attr">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> · <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> · OSRM · Photon<span id="attrPid" style="display:none"> · MHD <a href="https://pid.cz/o-systemu/opendata/" target="_blank" rel="noopener">PID</a> (Golemio)</span></div>
 
 <script src="https://unpkg.com/maplibre-gl@5.24.2/dist/maplibre-gl.js"></script>
 <script>
@@ -592,6 +600,7 @@ function incidentAt(pt) {
 }
 map.on('click', e => {
   $('results').style.display = 'none';
+  if (window.__transitClick && __transitClick(e.point)) return;
   const ev = incidentAt(e.point);
   if (ev) {
     const k = INC[ev.kind];
@@ -724,6 +733,7 @@ const FUN = {
   castle: ['Podívejte, {n}! Kdo tam asi bydlel?', '{n}! Dáme si tam někdy výlet?', 'Vidím {n}. Mají tam drak, nebo strašidlo?'],
   water: ['Voda! Kdo ví, jestli tam plavou ryby?', 'Pozor, ať nespadneme do vody! Žblunk!', 'Tam bydlí vodník. Má mokrý kabát.'],
   train: ['Pozor, vlak! Kdo ho zamává?', 'Tůůů tůůů! Vidíte vlak?'],
+  transit: ['Vedle nás jede {n}! Zamáváme?', 'Podívejte, {n}! Kam asi jede?', 'To je opravdový spoj, {n}. Jede přesně tam, kde ho vidíme na mapě!', 'Kdo první zamává na {n}?'],
   motorway: ['Jedeme po dálnici. Rychle jako raketa!', 'Dálnice! Tady pozor na závodníky.'],
   construction: ['Staveniště! Bagry tu kopou novou silnici.', 'Pozor, dělníci! Tady se staví.'],
   cable: ['Lanovka! Kdo by se svezl nahoru?', 'Vidím lanovku. Lyžaři jedou na kopec!'],
@@ -797,6 +807,8 @@ function lookAround() {
   if (q(150, ['cable']).length) out.push({ ctx: 'cable' });
   if (q(150, ['aero-line']).length) out.push({ ctx: 'airport' });
   if (life.trains.length && q(140, ['rail']).length) out.push({ ctx: 'train' });
+  const pid = window.__transitNear && __transitNear(shown.p, 70);
+  if (pid) out.unshift({ ctx: 'transit', n: pid.n, key: pid.key });
   if (q(10, ['road-motorway']).length) out.push({ ctx: 'motorway' });
   if (q(110, ['water']).length) out.push({ ctx: 'water' });
   let wood = 0; for (const [dx, dy] of [[-60, 0], [60, 0], [0, -60], [0, 60], [-50, -50], [50, 50]]) if (map.queryRenderedFeatures([pt.x + dx, pt.y + dy], { layers: ['lc-wood'] }).length) wood++;
@@ -1500,6 +1512,7 @@ $('setDemoX').onclick = () => { traffic.demo = []; traffic.demoJam = []; scanTra
 window.__zm = { traffic, scanTraffic, nav, life, pickPlace, planRoute, startNav, get route() { return route; }, setStart(p) { startPt = { p, name: 'Start' }; setPins(); }, setGoal(p, n) { goalPt = { p, name: n }; setPins(); } };
 </script>
 <script src="effects.js"></script>
+<script src="transit.js"></script>
 <script type="module" src="world3d.js"></script>
 </body>
 </html>

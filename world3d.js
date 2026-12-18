@@ -614,7 +614,16 @@ function buildModels() {
   /* vlak: lokomotiva + 2 vagony */
   const train = [], trainStripe = [], trainGlass = [];
   for (let k = 0; k < 3; k++) { const y = 19 - k * 19; train.push(box(3, 18, 3.2, 0, y, 0.7)); trainStripe.push(box(3.04, 18.04, 0.45, 0, y, 1.4)); trainGlass.push(box(3.06, 15.5, 0.9, 0, y, 2.2)); }
-  defModel('train', [[mergeG(train), '#f1f3f6'], [mergeG(trainStripe), '#2456b8'], [mergeG(trainGlass), '#33475f'], [mergeG([box(2.6, 0.1, 1.1, 0, 28.05, 2.3)]), glass], [mergeG([box(2.6, 55, 0.7, 0, 0, 0)]), dark]], { cap: 8 });
+  defModel('train', [[mergeG(train), '#f1f3f6'], [mergeG(trainStripe), '#2456b8'], [mergeG(trainGlass), '#33475f'], [mergeG([box(2.6, 0.1, 1.1, 0, 28.05, 2.3)]), glass], [mergeG([box(2.6, 55, 0.7, 0, 0, 0)]), dark]], { cap: 60 });
+  /* MHD Praha: tramvaj (tři články), autobus, trolejbus */
+  const tram = [], tramTop = [], tramGlass = [];
+  for (const y of [-10.5, 0, 10.5]) { tram.push(box(2.5, 10, 1.25, 0, y, 0.45)); tramTop.push(box(2.5, 10, 0.75, 0, y, 2.6), box(2.3, 9.8, 0.25, 0, y, 3.35)); tramGlass.push(box(2.56, 9, 0.9, 0, y, 1.7)); }
+  defModel('tram', [[mergeG(tram), '#c8102e'], [mergeG(tramTop), '#f3ead8'], [mergeG(tramGlass), '#33475f'], [mergeG([box(2.2, 0.12, 1.0, 0, 15.52, 1.7)]), glass],
+    [mergeG([box(0.12, 1.6, 0.1, 0, 0, 4.3), box(0.08, 0.08, 0.8, 0, -0.6, 3.6), box(0.08, 0.08, 0.8, 0, 0.6, 3.6)]), '#30343d'], [mergeG(wheels(2.2, [-13, -8, 8, 13], 0.42)), dark], [mergeG(carHead.map(g => g.clone().translate(0, 13.4, 0.2))), lightY]], { cap: 200 });
+  const pbus = [box(2.5, 12, 1.0, 0, 0, 0.45), box(2.45, 11.9, 0.35, 0, 0, 2.75)], pbusTop = [box(2.4, 11.6, 0.3, 0, 0, 3.1)];
+  defModel('pidbus', [[mergeG(pbus), '#f4f5f7'], [mergeG([box(2.54, 12.04, 0.35, 0, 0, 1.45)]), 'tint'], [mergeG(pbusTop), '#d9dde3'], [mergeG([box(2.56, 10.6, 1.0, 0, -0.4, 1.8), box(2.3, 0.08, 1.3, 0, 6.02, 1.4)]), '#33475f'], [mergeG(wheels(2.45, [-4, 3.8], 0.5)), dark], [mergeG(carHead.map(g => g.clone().translate(0, 3.9, 0.1))), lightY]], { cap: 300 });
+  defModel('trolley', [[mergeG(pbus), '#f4f5f7'], [mergeG([box(2.54, 12.04, 0.35, 0, 0, 1.45)]), 'tint'], [mergeG(pbusTop), '#d9dde3'], [mergeG([box(2.56, 10.6, 1.0, 0, -0.4, 1.8), box(2.3, 0.08, 1.3, 0, 6.02, 1.4)]), '#33475f'], [mergeG(wheels(2.45, [-4, 3.8], 0.5)), dark],
+    [mergeG([new THREE.BoxGeometry(0.08, 6, 0.08).rotateX(-0.35).translate(-0.35, -3.5, 4.4), new THREE.BoxGeometry(0.08, 6, 0.08).rotateX(-0.35).translate(0.35, -3.5, 4.4)]), '#30343d']], { cap: 60 });
   defModel('plane', [[mergeG([cyl(2, 32, 0, 0, 0, 'y', 12), new THREE.ConeGeometry(2, 4, 12).translate(0, 18, 0), box(30, 4, 0.5, 0, 1, -0.5), box(10, 2.5, 0.4, 0, -14, 0.3)]), '#f6f7f9'], [mergeG([box(0.5, 4, 5, 0, -14, 0)]), '#e5352b'], [mergeG([cyl(0.8, 3, -6, 2.5, -1.2, 'y'), cyl(0.8, 3, 6, 2.5, -1.2, 'y')]), '#9aa3ad']], { cap: 2 });
   defModel('cabin', [[mergeG([box(2.2, 2.2, 2.2, 0, 0, -3.6)]), '#e5483b'], [mergeG([box(2.26, 1.7, 0.9, 0, 0, -2.6)]), glass], [mergeG([box(0.12, 0.12, 1.4, 0, 0, -1.4)]), '#3b3f48']], { cap: 80, hang: 30 });
   defModel('chair', [[mergeG([box(2.4, 0.7, 0.15, 0, 0, -2.4), box(2.4, 0.12, 0.8, 0, -0.35, -2.4)]), '#4a4f5c'], [mergeG([box(0.12, 0.12, 2.3, 0, 0, -2.3)]), '#3b3f48'], [mergeG([box(0.55, 0.45, 0.7, -0.55, 0.05, -2.25), box(0.55, 0.45, 0.7, 0.55, 0.05, -2.25)]), 'tint'], [mergeG([new THREE.SphereGeometry(0.26, 8, 6).translate(-0.55, 0.05, -1.3), new THREE.SphereGeometry(0.26, 8, 6).translate(0.55, 0.05, -1.3)]), '#ffd9b5']], { cap: 160, hang: 22 });
@@ -655,19 +664,25 @@ function modelFor(icon) {
     case 'train': case 'plane': case 'cabin': case 'cop': case 'worker': case 'cone': case 'barrier': case 'noentry': case 'triangle': case 'digger': case 'roller': case 'wreck': return [icon, null];
     case 'chair': return ['chair', ['#e5483b', '#3d7be0', '#3aa655', '#ffd23f'][(Math.random() * 4) | 0]];
     case 'police': case 'police-a': case 'police-b': return ['police', icon];
+    case 'pid-tram': return ['tram', null];
+    case 'pid-bus': return ['pidbus', '#d6252b'];
+    case 'pid-rbus': return ['pidbus', '#1f5f99'];
+    case 'pid-night': return ['pidbus', '#24315e'];
+    case 'pid-trolley': return ['trolley', '#7b2a8c'];
+    case 'pid-train': return ['train', null];
     case 'hazard-a': return ['car', TRAFFIC[1]];
   }
   return null;
 }
 /* zvětšení vozidel podle přiblížení, aby byla pořád dobře vidět */
 const vScale = z => Math.min(5, Math.max(1.6, Math.pow(2, 18.4 - z)));
-const SCALE = { car: 1, taxi: 1, police: 1, wreck: 1, bus: 0.8, fire: 0.85, tractor: 1, train: 0.7, plane: 0.9, cabin: 1, chair: 1.1, skier: 1.6, cop: 1.4, worker: 1.4, cone: 1.4, barrier: 1.2, noentry: 1.2, triangle: 1.4, digger: 0.9, roller: 0.9 };
+const SCALE = { car: 1, taxi: 1, police: 1, wreck: 1, bus: 0.8, fire: 0.85, tractor: 1, train: 0.7, tram: 0.6, pidbus: 0.75, trolley: 0.75, plane: 0.9, cabin: 1, chair: 1.1, skier: 1.6, cop: 1.4, worker: 1.4, cone: 1.4, barrier: 1.2, noentry: 1.2, triangle: 1.4, digger: 0.9, roller: 0.9 };
 const _M = new THREE.Matrix4(), _Q = new THREE.Quaternion(), _Q2 = new THREE.Quaternion(), _S = new THREE.Vector3(), _T = new THREE.Vector3(), _Z = new THREE.Vector3(0, 0, 1), _Y = new THREE.Vector3(0, 1, 0);
 function frameUpdate() {
   const now = performance.now(); elevBudget = 40; scanCells(now); runJob(4); updateLifts(); updateSpecials();
   for (const n in MODELS) for (const im of MODELS[n].meshes) im.count = 0;
   const z = map.getZoom(), k = vScale(z), blink = Math.floor(now / 400) % 2;
-  const items = (window.__feats || []).slice();
+  const items = (window.__feats || []).concat(window.__transit3d || []);
   if (shown && typeof myCar !== 'undefined') items.push({ properties: { icon: 'car-' + myCar, brg: shown.brg || 0, sc: 1.15 }, geometry: { coordinates: shown.p } });
   for (const f of items) {
     const pr = f.properties, mf = modelFor(pr.icon); if (!mf) continue;
@@ -681,7 +696,7 @@ function frameUpdate() {
     _S.setScalar(sc); _T.set(x, y, zz); _M.compose(_T, _Q, _S);
     for (const im of M.meshes) {
       im.setMatrixAt(i, _M); im.count = i + 1;
-      if (im.userData.tint) im.setColorAt(i, TINT.set(mf[1] || '#e5483b'));
+      if (im.userData.tint) im.setColorAt(i, TINT.set(pr.tint || mf[1] || '#e5483b'));
       else if (im.userData.light) { const on = (im.userData.light === 'lightA') === (mf[1] === 'police-a' || (mf[1] !== 'police-b' && blink)); im.setColorAt(i, TINT.set(on ? (im.userData.light === 'lightA' ? '#ff3b30' : '#2b6cff') : '#5b6270')); }
     }
   }

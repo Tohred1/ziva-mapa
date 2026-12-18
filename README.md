@@ -10,4 +10,4 @@ Spuštění: stránku otevři na adrese GitHub Pages (https). Poloha funguje jen
 
 Data: © OpenStreetMap přispěvatelé (dlaždice OpenFreeMap), výšky AWS Terrain Tiles,
 trasy OSRM, hledání Photon, sjezdovky Overpass API, texty Wikipedie, doprava TomTom
-(vlastní klíč), počasí Open-Meteo. 3D vykreslování three.js.
+(vlastní klíč), počasí Open-Meteo, skutečná MHD z otevřených dat PID přes Golemio API (CC BY, vlastní klíč). 3D vykreslování three.js.
