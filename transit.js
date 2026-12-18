@@ -11,6 +11,7 @@
   const POLL = 20000;                                // jak často se ptáme (ms)
   const T = { key: store.get('golkey', ''), on: store.get('golon', '1') === '1', v: new Map(), busy: false, status: '', warned: false, follow: null, last: 0 };
   window.__transit = T;
+  T.dbg = {};
 
   /* druh vozidla: z GTFS route_type (v id vozidla „service-<typ>-<číslo>“) */
   const KIND = {
@@ -87,7 +88,7 @@
     T.busy = true;
     try {
       if (!ROUTES.size) await loadRoutes();
-      const r = await fetch(API + '/v2/vehiclepositions/gtfsrt/vehicle_positions.pb', { headers: { 'X-Access-Token': T.key } });
+      const r = await fetch(API + '/v2/vehiclepositions/gtfsrt/vehicle_positions.pb?t=' + Math.floor(Date.now() / 20000), { headers: { 'X-Access-Token': T.key } });
       if (r.status === 401 || r.status === 403) { T.status = 'bad'; if (!T.warned) { T.warned = true; toast('Klíč Golemio nefunguje. Zkontroluj ho v Nastavení ⚙️'); } return 'bad'; }
       if (!r.ok) { T.status = 'err'; return 'err'; }
       update(decode(await r.arrayBuffer()));
@@ -95,30 +96,132 @@
     } catch (e) { T.status = 'err'; console.warn('MHD nedorazila', e); return 'err'; }
     finally { T.busy = false; }
   }
+  /* Každé vozidlo pošle polohu jen jednou za 20–60 s. Abychom ho neviděli stát a pak skákat,
+     odhadneme jeho rychlost a necháme ho jet dál – po skutečné trase linky, když ji známe. */
+  const CAP = 70000, LAG = 3000;                    // jak dlouho nejvýš odhadujeme dopředu; o kolik jsou data zhruba stará
+  const VMAX = { tram: 22, bus: 30, rbus: 33, night: 30, trolley: 22, train: 45 };
   function update(list) {
-    const now = performance.now(), seen = new Set();
+    const seen = new Set();
     for (const x of list) {
+      const now = x.ts ? x.ts * 1000 : Date.now();      // čas, kdy data vznikla (ne kdy dorazila)
       const m = /^service-(\d+)-/.exec(x.id), rt = ROUTES.get(x.route);
       const kind = kindOf(/^train-/.test(x.id) ? 2 : m ? +m[1] : rt ? rt.t : -1, rt);
       const line = rt && rt.n || (x.route || '').replace(/^L/, ''), col = rt && /^[0-9a-f]{6}$/i.test(rt.c || '') ? rt.c : KIND[kind] && KIND[kind].col.slice(1);
       if (!kind || !line) continue;
       seen.add(x.id);
-      const p = [x.lng, x.lat], o = T.v.get(x.id);
-      if (!o) { T.v.set(x.id, { id: x.id, kind, line, col, trip: x.trip, from: p, to: p, t0: now, dur: 1, brg: x.brg || 0, ts: x.ts, gone: 0 }); continue; }
-      o.gone = 0; o.kind = kind; o.line = line; o.col = col; o.trip = x.trip;
-      if (x.ts === o.ts) continue;                    // poloha se nezměnila
-      const cur = posOf(o, now), d = dist(cur, p);
-      /* nová poloha: vozidlo k ní plynule dojede za dobu, která uběhla mezi hlášeními */
-      if (d > 1500) { o.from = p; o.to = p; o.t0 = now; o.dur = 1; }
-      else { o.from = cur; o.to = p; o.t0 = now; o.dur = Math.min(30000, Math.max(6000, ((x.ts - o.ts) || 20) * 1000)); }
-      o.ts = x.ts; if (x.brg) o.dataBrg = x.brg;
+      const p = [x.lng, x.lat];
+      let o = T.v.get(x.id);
+      if (!o || o.trip !== x.trip) {                 // nové vozidlo (nebo vyjelo na nový spoj)
+        const keep = o && dist(o.disp, p) < 300;
+        o = Object.assign(o || {}, { id: x.id, kind, line, col, trip: x.trip, pRep: p, tRep: now, vel: [0, 0], vs: 0, sh: null, sRep: null,
+          disp: keep ? o.disp : p, sDisp: null, brg: o ? o.brg : (x.brg || 0), dataBrg: x.brg, gone: 0 });
+        T.v.set(x.id, o); attachShape(o); continue;
+      }
+      o.gone = 0; o.kind = kind; o.line = line; o.col = col;
+      const d = dist(o.pRep, p);
+      if (d < 3) continue;                            // vozidlo novou polohu neposlalo
+      const dt = now - o.tRep, sp = dt > 0 ? d / dt * 1000 : 1e9;
+      if (d > 1500 || (dt > 4000 && sp > VMAX[kind] * 1.6)) {       // skok (objížďka, chyba dat) – raději přeskočit
+        o.vel = [0, 0]; o.vs = 0; o.pRep = o.disp = p; o.tRep = now; o.sRep = o.sDisp = o.sh ? proj(o.sh, p, null) : null; continue;
+      }
+      if (dt > 4000) {
+        const k = o.tRep0 ? 0.65 : 1;                 // rychlost: vážený průměr posledních úseků
+        o.vel = [o.vel[0] * (1 - k) + (p[0] - o.pRep[0]) / dt * k, o.vel[1] * (1 - k) + (p[1] - o.pRep[1]) / dt * k];
+        if (o.sh) { const s2 = proj(o.sh, p, o.sRep); if (s2 != null && o.sRep != null) o.vs = Math.max(0, o.vs * (1 - k) + (s2 - o.sRep) / dt * k); o.sRep = s2; }
+      }
+      o.tRep0 = o.tRep; o.pRep = p; o.tRep = now; if (x.brg) o.dataBrg = x.brg;
     }
     for (const [id, o] of T.v) if (!seen.has(id) && ++o.gone > 2) T.v.delete(id);
   }
-  function posOf(o, now) {
-    const u = Math.min(1, (now - o.t0) / o.dur);
-    return [o.from[0] + (o.to[0] - o.from[0]) * u, o.from[1] + (o.to[1] - o.from[1]) * u];
+  /* kde vozidlo má být teď (odhad) a plynulé dotažení zobrazené polohy */
+  function step(o, now, dt) {
+    const age = Math.max(0, Math.min(CAP, Date.now() - o.tRep + LAG)), k = 1 - Math.exp(-dt / 1500);
+    if (o.sh && o.sRep != null) {
+      const sT = Math.min(o.sh.len, o.sRep + Math.min(350, o.vs * age));   /* odhadem nejvýš 350 m za poslední známou polohu */
+      if (o.sDisp == null) o.sDisp = proj(o.sh, o.disp, o.sRep) ?? sT;
+      const diff = sT - o.sDisp;
+      if (Math.abs(diff) > 900) o.sDisp = sT;          // moc daleko – rovnou tam
+      else if (diff > 0) o.sDisp += Math.min(diff * k, (o.vs * 1000 * (diff > 120 ? 3 : 1.5) + (diff > 120 ? 6 : 2.5)) * dt / 1000);   // dotahujeme dopředu, ale bez skoku
+      else if (diff < -60) o.sDisp += diff * k * 0.3;  // přejeli jsme (zastávka) – jen pomalu zpět
+      const a = pointAt(o.sh, o.sDisp); o.disp = a.p; o.moveBrg = a.brg; o.moving = o.vs > 5e-4 || diff > 2;
+      return;
+    }
+    o.sDisp = null;
+    const vmag = Math.hypot(o.vel[0] * KX, o.vel[1] * KY), ag = vmag * age > 250 ? 250 / vmag : age;   /* bez trasy jen kousek (rovně) */
+    const T2 = [o.pRep[0] + o.vel[0] * ag, o.pRep[1] + o.vel[1] * ag];
+    const dd = dist(o.disp, T2), vm = vmag * 1000, f = dd > 900 ? 1 : Math.min(k, dd ? (vm * (dd > 120 ? 3 : 1.5) + (dd > 120 ? 6 : 2.5)) * dt / 1000 / dd : 1);
+    o.disp = [o.disp[0] + (T2[0] - o.disp[0]) * f, o.disp[1] + (T2[1] - o.disp[1]) * f];
+    o.moving = Math.hypot(o.vel[0], o.vel[1]) > 3e-9; if (o.moving) o.moveBrg = bearing([0, 0], o.vel);
   }
+
+  /* ---------- trasy spojů (tvar linky + zastávky) ---------- */
+  const R = Math.PI / 180, KX = 111320 * Math.cos(50 * R), KY = 111320;
+  const TRIPS = new Map(), SHAPES = new Map(), want = new Map(), pending = new Set();
+  let shapeBusy = 0, shapeBackoff = 0;
+  /* spoj → id tvaru trasy (malý dotaz); tvar trasy se stahuje jen jednou a sdílí ho všechny spoje linky */
+  async function getJ(url) {
+    const r = await fetch(API + url, { headers: { 'X-Access-Token': T.key } });
+    if (r.status === 429) { shapeBackoff = Date.now() + 15000; throw new Error('429'); }
+    return r.ok ? r.json() : null;
+  }
+  async function loadTrip(trip, withStops) {
+    let t = TRIPS.get(trip);
+    if (t === undefined) {
+      const j = await getJ(`/v2/gtfs/trips/${encodeURIComponent(trip)}`);
+      let sh = j && SHAPES.get(j.shape_id);
+      if (j && j.shape_id && !sh) {
+        const f = await getJ(`/v2/gtfs/shapes/${encodeURIComponent(j.shape_id)}?limit=10000`);
+        const pts = (Array.isArray(f) ? f : f && f.features || []).sort((a, b) => a.properties.shape_pt_sequence - b.properties.shape_pt_sequence).map(x => x.geometry.coordinates);
+        if (pts.length > 1) {
+          const cum = [0]; for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot((pts[i][0] - pts[i - 1][0]) * KX, (pts[i][1] - pts[i - 1][1]) * KY));
+          sh = { id: j.shape_id, pts, cum, len: cum[cum.length - 1] }; SHAPES.set(j.shape_id, sh);
+        }
+      }
+      t = sh ? { sh, head: j.trip_headsign, stops: null } : null;
+      TRIPS.set(trip, t);
+      if (TRIPS.size > 1500) TRIPS.delete(TRIPS.keys().next().value);
+    }
+    if (t && withStops && !t.stops) {
+      const j = await getJ(`/v2/gtfs/trips/${encodeURIComponent(trip)}?includeStops=true`);
+      t.stops = (j && j.stops || []).map(f => ({ p: f.geometry.coordinates, name: f.properties.stop_name }));
+    }
+    return t;
+  }
+  /* nejbližší místo na trase (vzdálenost od začátku v metrech); hint = kde vozidlo bylo naposledy */
+  function proj(sh, p, hint) {
+    let best = null, bd = 90;                         // dál než 90 m od trasy = objížďka, nepřichytávat
+    for (let i = 1; i < sh.pts.length; i++) {
+      if (hint != null && (sh.cum[i] < hint - 250 || sh.cum[i - 1] > hint + 4000)) continue;
+      const a = sh.pts[i - 1], b = sh.pts[i], ax = (b[0] - a[0]) * KX, ay = (b[1] - a[1]) * KY, px = (p[0] - a[0]) * KX, py = (p[1] - a[1]) * KY;
+      const L = ax * ax + ay * ay, u = L ? Math.max(0, Math.min(1, (px * ax + py * ay) / L)) : 0, d = Math.hypot(px - ax * u, py - ay * u);
+      if (d < bd) { bd = d; best = sh.cum[i - 1] + (sh.cum[i] - sh.cum[i - 1]) * u; }
+    }
+    if (best == null && hint != null) return proj(sh, p, null);
+    return best;
+  }
+  function pointAt(sh, s) {
+    let lo = 1, hi = sh.cum.length - 1;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (sh.cum[m] < s) lo = m + 1; else hi = m; }
+    const a = sh.pts[lo - 1], b = sh.pts[lo], seg = sh.cum[lo] - sh.cum[lo - 1], u = seg ? Math.max(0, Math.min(1, (s - sh.cum[lo - 1]) / seg)) : 0;
+    return { p: [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u], brg: bearing(a, b) };
+  }
+  T.dbg.TRIPS = TRIPS; T.dbg.want = want;
+  function attachShape(o) {
+    const t = TRIPS.get(o.trip); if (!t) return;
+    o.sh = t.sh; o.sRep = proj(o.sh, o.pRep, null); o.sDisp = null; if (o.sRep == null) o.sh = null; else o.vs = Math.hypot(o.vel[0] * KX, o.vel[1] * KY);
+  }
+  /* trasy stahujeme postupně jen pro vozidla v záběru, nejbližší ke středu první */
+  setInterval(async () => {
+    if (shapeBusy >= 4 || !want.size || Date.now() < shapeBackoff || document.visibilityState !== 'visible') return;
+    const c = map.getCenter(); let best = null, bd = 1e9;
+    for (const o of want.values()) { if (pending.has(o.trip)) continue; const d = dist(o.disp, [c.lng, c.lat]); if (d < bd) { bd = d; best = o; } }
+    if (!best) return;
+    want.delete(best.id); if (TRIPS.has(best.trip)) { attachShape(best); return; }
+    pending.add(best.trip);
+    shapeBusy++;
+    try { await loadTrip(best.trip); for (const o of T.v.values()) if (o.trip === best.trip) attachShape(o); } catch (e) {}
+    finally { shapeBusy--; pending.delete(best.trip); }
+  }, 200);
 
   /* ---------- kreslení ---------- */
   /* štítek s číslem linky (barva podle druhu vozidla) */
@@ -168,7 +271,7 @@
   }
   setInterval(updChip, 1000);
 
-  let lastSet = 0;
+  let lastSet = 0, lastStep = performance.now();
   function frame() {
     requestAnimationFrame(frame);
     const now = performance.now(), z = map.getZoom(), show = T.on && T.key && T.v.size && z >= 12;
@@ -177,16 +280,20 @@
     /* při malém přiblížení stačí štítky posouvat 5× za vteřinu */
     if (z < 14 && now - lastSet < 200) return;
     lastSet = now;
-    const bd = map.getBounds(), pad = 0.004, w = bd.getWest() - pad, e = bd.getEast() + pad, s = bd.getSouth() - pad, n = bd.getNorth() + pad;
+    const dt = Math.min(1000, now - lastStep); lastStep = now;
+    const bd = map.getBounds(), pad = 0.006, w = bd.getWest() - pad, e = bd.getEast() + pad, s = bd.getSouth() - pad, n = bd.getNorth() + pad;
     const feats = [], f3 = [];
+    want.clear();
     for (const o of T.v.values()) {
-      const p = posOf(o, now);
-      if (p[0] < w || p[0] > e || p[1] < s || p[1] > n) continue;
-      /* směr: podle pohybu, když vozidlo jede, jinak podle údaje z dat */
-      const mv = dist(o.from, o.to) > 8 && now - o.t0 < o.dur ? bearing(o.from, o.to) : (o.dataBrg ?? o.brg);
-      o.brg = (o.brg + (((mv - o.brg) % 360 + 540) % 360 - 180) * 0.1 + 360) % 360;
-      o.p = p;
-      feats.push({ type: 'Feature', geometry: { type: 'Point', coordinates: p }, properties: { b: 'pidb-' + o.kind + '-' + o.col + '-' + o.line, id: o.id, o: o.kind === 'tram' ? 1 : 2 } });
+      const q = o.disp;
+      if (q[0] < w || q[0] > e || q[1] < s || q[1] > n) { o.p = null; continue; }
+      step(o, now, dt);
+      if (z >= 13.5 && !o.sh && !TRIPS.has(o.trip)) want.set(o.id, o);
+      /* směr: podle trasy / pohybu, když vozidlo jede, jinak podle údaje z dat */
+      const mv = o.moving && o.moveBrg != null ? o.moveBrg : (o.dataBrg ?? o.brg);
+      o.brg = (o.brg + (((mv - o.brg) % 360 + 540) % 360 - 180) * Math.min(1, dt / 400) + 360) % 360;
+      const p = o.p = o.disp;
+      feats.push({ type: 'Feature', geometry: { type: 'Point', coordinates: p }, properties: { b: 'pidb-' + o.kind + '-' + o.col + '-' + o.line, id: o.id, o: o.id === T.sel ? 0 : o.kind === 'tram' ? 1 : 2 } });
       f3.push({ geometry: { coordinates: p }, properties: { icon: 'pid-' + o.kind, brg: o.brg, tint: '#' + o.col } });
     }
     window.__transit3d = f3;
@@ -199,6 +306,32 @@
       else { const c = map.getCenter(), k = 0.08; map.jumpTo({ center: [c.lng + (o.p[0] - c.lng) * k, c.lat + (o.p[1] - c.lat) * k] }); }
     }
   }
+
+  /* ---------- zvýrazněná trasa vybraného spoje ---------- */
+  function addRouteLayers() {
+    if (map.getSource('pidroute')) return;
+    map.addSource('pidroute', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+    const lw = ['interpolate', ['linear'], ['zoom'], 10, 3, 14, 6, 18, 12], lw2 = ['interpolate', ['linear'], ['zoom'], 10, 7, 14, 10, 18, 16];
+    map.addLayer({ id: 'pidroute-case', type: 'line', source: 'pidroute', filter: ['==', ['geometry-type'], 'LineString'], layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: { 'line-color': '#ffffff', 'line-width': lw2, 'line-opacity': 0.95 } }, 'transit');
+    map.addLayer({ id: 'pidroute', type: 'line', source: 'pidroute', filter: ['==', ['geometry-type'], 'LineString'], layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: { 'line-color': ['get', 'c'], 'line-width': lw } }, 'transit');
+    map.addLayer({ id: 'pidroute-stops', type: 'circle', source: 'pidroute', filter: ['==', ['geometry-type'], 'Point'],
+      paint: { 'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 3, 16, 7], 'circle-color': '#ffffff', 'circle-stroke-color': ['get', 'c'], 'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 10, 2, 16, 3.5] } }, 'transit');
+    map.addLayer({ id: 'pidroute-names', type: 'symbol', source: 'pidroute', minzoom: 13, filter: ['==', ['geometry-type'], 'Point'],
+      layout: { 'text-field': ['get', 'n'], 'text-font': ['Noto Sans Bold'], 'text-size': 12, 'text-anchor': 'left', 'text-offset': [0.9, 0], 'text-optional': true },
+      paint: { 'text-color': ['get', 'c'], 'text-halo-color': '#ffffff', 'text-halo-width': 2 } }, 'transit');
+  }
+  function showRouteOf(o, t) {
+    addRouteLayers();
+    const c = '#' + o.col, fc = { type: 'FeatureCollection', features: [] };
+    if (t) {
+      fc.features.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: t.sh.pts }, properties: { c } });
+      for (const st of t.stops || []) fc.features.push({ type: 'Feature', geometry: { type: 'Point', coordinates: st.p }, properties: { c, n: st.name } });
+    }
+    map.getSource('pidroute').setData(fc);
+  }
+  function hideRoute() { T.sel = null; const s = map.getSource('pidroute'); s && s.setData({ type: 'FeatureCollection', features: [] }); }
 
   /* ---------- ťuknutí na vozidlo ---------- */
   window.__transitClick = pt => {
@@ -214,13 +347,22 @@
   };
   async function showVehicle(o) {
     const K = KIND[o.kind];
+    T.sel = o.id;
     const head = `<h2>${K.ico} ${K.name[0].toUpperCase() + K.name.slice(1)} ${esc(o.line)}</h2>`;
-    const buttons = `<div class="row"><button class="btn" id="tvF">👀 Sledovat</button><button class="btn alt" id="tvX">Zavřít</button></div>`;
+    const buttons = `<div class="row"><button class="btn" id="tvF">👀 Sledovat</button><button class="btn" id="tvR">🗺️ Celá trasa</button><button class="btn alt" id="tvX">Zavřít</button></div>`;
     sheet(head + '<p id="tvInfo">Zjišťuji, kam jede…</p>' + buttons);
-    $('tvX').onclick = () => { T.follow = null; sheet(''); };
+    $('tvX').onclick = () => { T.follow = null; hideRoute(); sheet(''); };
     $('tvF').onclick = () => { T.follow = o.id; sheet(''); if (map.getZoom() < 15.5) map.easeTo({ center: o.p, zoom: 16.5, pitch: 60, duration: 1200 }); toast(`Sledujeme ${K.name} ${o.line}. Posunutím mapy sledování skončí.`); };
+    $('tvR').onclick = () => {
+      const t = TRIPS.get(o.trip); if (!t) return;
+      let a = [180, 90, -180, -90]; for (const q of t.sh.pts) a = [Math.min(a[0], q[0]), Math.min(a[1], q[1]), Math.max(a[2], q[0]), Math.max(a[3], q[1])];
+      sheet(''); map.fitBounds([[a[0], a[1]], [a[2], a[3]]], { padding: 60, pitch: 0, bearing: 0, duration: 1500, maxZoom: 15 });
+      toast(`Trasa: ${K.name} ${o.line}. Zrušíš ji ťuknutím na jiný spoj nebo tlačítkem Zavřít u spoje.`, 5000);
+    };
+    const h = { headers: { 'X-Access-Token': T.key } };
+    /* trasa linky na mapě */
+    loadTrip(o.trip, true).then(t => { if (T.sel !== o.id) return; showRouteOf(o, t); if (t) { if (!o.sh) attachShape(o); } else { const b = $('tvR'); b && (b.style.display = 'none'); } }).catch(() => {});
     try {
-      const h = { headers: { 'X-Access-Token': T.key } };
       const j = await (await fetch(`${API}/v2/vehiclepositions/${encodeURIComponent(o.trip)}?preferredTimezone=Europe/Prague`, h)).json();
       const pr = j.properties || {}, lp = pr.last_position || {}, trip = pr.trip || {}, gt = trip.gtfs || {};
       let next = '';
