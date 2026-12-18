@@ -145,10 +145,34 @@
         'icon-offset': ['step', ['zoom'], ['literal', [0, 0]], 15, ['literal', [0, -16]]], 'symbol-sort-key': ['get', 'o'] } });
   }
 
+  /* ---------- štítek se stavem MHD (ať je hned vidět, jestli data chodí) ---------- */
+  const chip = document.createElement('div'); chip.id = 'mhdchip';
+  const css = document.createElement('style');
+  css.textContent = `#mhdchip { position:absolute; left:12px; top:calc(120px + env(safe-area-inset-top)); z-index:3; background:rgba(29,36,51,.82); color:#fff; border-radius:16px;
+    padding:3px 11px; font:600 14px 'Baloo 2', system-ui, sans-serif; display:none; cursor:pointer; box-shadow:0 2px 6px rgba(0,0,0,.25); }
+    #mhdchip.warn { background:rgba(200,69,58,.9); }`;
+  document.head.appendChild(css); document.body.appendChild(chip);
+  chip.onclick = () => { if (typeof openSettings === 'function') openSettings(); setTimeout(() => { const k = $('setGol'); k && k.scrollIntoView({ block: 'center' }); }, 50); };
+  let chipTxt = '';
+  function updChip() {
+    const z = map.getZoom(), here = z >= 12 && inBox(map.getCenter());
+    let t = '', warn = false;
+    if (!here || !T.on) t = '';
+    else if (!T.key) { t = '🚋 Zapnout skutečnou MHD'; warn = true; }
+    else if (T.status === 'bad') { t = '🚋 MHD: klíč nefunguje'; warn = true; }
+    else if (T.status === 'err' && !T.v.size) { t = '🚋 MHD: data nedorazila'; warn = true; }
+    else if (!T.v.size) t = '🚋 MHD: načítám…';
+    else { const age = Math.round((Date.now() - T.last) / 1000); t = `🚋 MHD živě · ${T.v.size} spojů` + (age > 90 ? ` · ${Math.round(age / 60)} min staré` : ''); }
+    if (t !== chipTxt) { chipTxt = t; chip.textContent = t; chip.style.display = t ? 'block' : 'none'; }
+    chip.classList.toggle('warn', warn);
+  }
+  setInterval(updChip, 1000);
+
   let lastSet = 0;
   function frame() {
     requestAnimationFrame(frame);
     const now = performance.now(), z = map.getZoom(), show = T.on && T.key && T.v.size && z >= 12;
+    window.__transitLive = !!(show && inBox(map.getCenter()));
     if (!show) { if (T.drawn) { const s = map.getSource('transit'); s && s.setData({ type: 'FeatureCollection', features: [] }); T.drawn = false; window.__transit3d = []; } return; }
     /* při malém přiblížení stačí štítky posouvat 5× za vteřinu */
     if (z < 14 && now - lastSet < 200) return;

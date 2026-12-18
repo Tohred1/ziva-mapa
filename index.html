@@ -393,8 +393,15 @@ function buildStyle(P) {
       { id: 'build-line', type: 'line', source: 'omt', 'source-layer': 'transportation', filter: ['in', '_construction', ['get', 'class']], layout: { 'line-cap': 'butt' }, paint: { 'line-color': '#ff8a1f', 'line-width': w(1, 4, 26), 'line-dasharray': [1.2, 1] } },
       { id: 'build-fill', type: 'line', source: 'omt', 'source-layer': 'transportation', filter: ['in', '_construction', ['get', 'class']], paint: { 'line-color': '#1d2433', 'line-width': w(1, 4, 26), 'line-dasharray': [0, 1.2, 1, 0], 'line-opacity': 0.75 } },
 
-      { id: 'rail', type: 'line', source: 'omt', 'source-layer': 'transportation', filter: tr(['rail', 'transit']), paint: { 'line-color': '#4a4f5c', 'line-width': ['interpolate', ['exponential', 1.5], ['zoom'], 8, 0.8, 14, 2.5, 18, 9] } },
-      { id: 'rail-ties', type: 'line', source: 'omt', 'source-layer': 'transportation', minzoom: 13, filter: tr(['rail', 'transit']), paint: { 'line-color': '#e9e4d6', 'line-width': ['interpolate', ['exponential', 1.5], ['zoom'], 13, 1, 18, 5], 'line-dasharray': [0.4, 2] } },
+      /* koleje: vlak (tmavý s pražci), tramvaj (tenká červená), metro (pod zemí, čárkované) */
+      { id: 'metro', type: 'line', source: 'omt', 'source-layer': 'transportation', minzoom: 11, filter: ['all', ['==', ['geometry-type'], 'LineString'], ['==', ['get', 'subclass'], 'subway'], ['!', ['has', 'service']]],
+        layout: { 'line-cap': 'round' }, paint: { 'line-color': '#7a5cc8', 'line-opacity': 0.55, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 1.2, 18, 4], 'line-dasharray': [1.5, 1.5] } },
+      { id: 'rail-tunnel', type: 'line', source: 'omt', 'source-layer': 'transportation', minzoom: 11, filter: ['all', ['==', ['geometry-type'], 'LineString'], ['==', ['get', 'class'], 'rail'], ['==', ['get', 'brunnel'], 'tunnel']],
+        paint: { 'line-color': '#4a4f5c', 'line-opacity': 0.35, 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 1, 18, 4], 'line-dasharray': [2, 2] } },
+      { id: 'tram', type: 'line', source: 'omt', 'source-layer': 'transportation', minzoom: 12, filter: ['all', ['==', ['geometry-type'], 'LineString'], ['in', ['get', 'subclass'], ['literal', ['tram', 'light_rail']]]],
+        layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#c8453a', 'line-opacity': 0.8, 'line-width': ['interpolate', ['exponential', 1.5], ['zoom'], 12, 0.6, 15, 1.6, 18, 4] } },
+      { id: 'rail', type: 'line', source: 'omt', 'source-layer': 'transportation', filter: ['all', ['==', ['geometry-type'], 'LineString'], ['==', ['get', 'class'], 'rail'], ['!=', ['get', 'brunnel'], 'tunnel']], paint: { 'line-color': '#3b3f4a', 'line-width': ['interpolate', ['exponential', 1.5], ['zoom'], 8, 0.8, 14, 3, 18, 11] } },
+      { id: 'rail-ties', type: 'line', source: 'omt', 'source-layer': 'transportation', minzoom: 13, filter: ['all', ['==', ['geometry-type'], 'LineString'], ['==', ['get', 'class'], 'rail'], ['!=', ['get', 'brunnel'], 'tunnel']], paint: { 'line-color': '#f4efe2', 'line-width': ['interpolate', ['exponential', 1.5], ['zoom'], 13, 1.2, 18, 6.5], 'line-dasharray': [0.25, 1.4] } },
       { id: 'cable', type: 'line', source: 'omt', 'source-layer': 'transportation', minzoom: 11, filter: ['==', ['get', 'class'], 'aerialway'], paint: { 'line-color': '#1d2433', 'line-width': ['interpolate', ['linear'], ['zoom'], 11, 1, 17, 3] } },
 
       { id: 'pistes-area', type: 'fill', source: 'pistes', minzoom: 12, filter: ['==', ['geometry-type'], 'Polygon'], paint: { 'fill-color': '#ffffff', 'fill-opacity': 0.9, 'fill-outline-color': ['match', ['get', 'diff'], 'novice', '#3aa655', 'easy', '#3d7be0', 'intermediate', '#e5483b', 'advanced', '#1d2433', 'expert', '#1d2433', 'freeride', '#f08a24', '#9cc3dd'] } },
@@ -422,6 +429,13 @@ function buildStyle(P) {
         layout: { 'icon-image': ['match', ['get', 'class'], 'castle', 'poi-castle', 'museum', 'poi-museum', 'zoo', 'poi-zoo', 'place_of_worship', 'poi-church', 'stadium', 'poi-stadium', 'poi-star'], 'icon-size': 0.5, 'icon-anchor': 'bottom',
                   'text-field': name, 'text-font': font, 'text-size': 13, 'text-anchor': 'top', 'text-offset': [0, 0.2], 'text-optional': true, 'text-max-width': 8 },
         paint: { 'text-color': P.label, 'text-halo-color': P.halo, 'text-halo-width': 2 } },
+      { id: 'rail-st', type: 'symbol', source: 'omt', 'source-layer': 'poi', minzoom: 13, filter: ['all', ['==', ['get', 'class'], 'railway'], ['in', ['get', 'subclass'], ['literal', ['station', 'halt']]]],
+        layout: { 'icon-image': 'st-train', 'icon-size': 0.5, 'text-field': ['step', ['zoom'], '', 14.5, name], 'text-font': font, 'text-size': 12, 'text-anchor': 'top', 'text-offset': [0, 0.9], 'text-optional': true, 'text-max-width': 8 },
+        paint: { 'text-color': '#253b8a', 'text-halo-color': P.halo, 'text-halo-width': 2 } },
+      { id: 'metro-st', type: 'symbol', source: 'omt', 'source-layer': 'poi', minzoom: 12, filter: ['all', ['==', ['get', 'class'], 'railway'], ['==', ['get', 'subclass'], 'subway']],
+        layout: { 'icon-image': ['concat', 'st-metro-', ['coalesce', ['get', 'name'], '']], 'icon-size': ['interpolate', ['linear'], ['zoom'], 12, 0.4, 16, 0.6], 'icon-allow-overlap': true,
+                  'text-field': ['step', ['zoom'], '', 14, name], 'text-font': font, 'text-size': 12, 'text-anchor': 'top', 'text-offset': [0, 1], 'text-optional': true, 'text-max-width': 8 },
+        paint: { 'text-color': '#4b2e9a', 'text-halo-color': P.halo, 'text-halo-width': 2 } },
       { id: 'place-small', type: 'symbol', source: 'omt', 'source-layer': 'place', minzoom: 10, filter: ['in', ['get', 'class'], ['literal', ['village', 'suburb', 'hamlet', 'neighbourhood', 'quarter']]],
         layout: { 'text-field': name, 'text-font': font, 'text-size': ['interpolate', ['linear'], ['zoom'], 10, 12, 16, 17], 'text-max-width': 8 }, paint: { 'text-color': P.label, 'text-halo-color': P.halo, 'text-halo-width': 2.2 } },
       { id: 'place-big', type: 'symbol', source: 'omt', 'source-layer': 'place', filter: ['in', ['get', 'class'], ['literal', ['city', 'town']]],
@@ -431,6 +445,29 @@ function buildStyle(P) {
       { id: 'pins', type: 'symbol', source: 'pins', layout: { 'icon-image': ['get', 'icon'], 'icon-size': 0.6, 'icon-anchor': 'bottom', 'icon-allow-overlap': true, 'icon-ignore-placement': true } }
     ]
   };
+}
+/* stanice: vlak = modrý čtvereček s vláčkem, metro = „M“ v barvě linky (přestupní mají víc barev) */
+const METRO = {
+  A: ['Nemocnice Motol', 'Petřiny', 'Nádraží Veleslavín', 'Bořislavka', 'Dejvická', 'Hradčanská', 'Malostranská', 'Staroměstská', 'Můstek', 'Muzeum', 'Náměstí Míru', 'Jiřího z Poděbrad', 'Flora', 'Želivského', 'Strašnická', 'Skalka', 'Depo Hostivař'],
+  B: ['Zličín', 'Stodůlky', 'Luka', 'Lužiny', 'Hůrka', 'Nové Butovice', 'Jinonice', 'Radlická', 'Smíchovské nádraží', 'Anděl', 'Karlovo náměstí', 'Národní třída', 'Můstek', 'Náměstí Republiky', 'Florenc', 'Křižíkova', 'Invalidovna', 'Palmovka', 'Českomoravská', 'Vysočanská', 'Kolbenova', 'Hloubětín', 'Rajská zahrada', 'Černý Most'],
+  C: ['Letňany', 'Prosek', 'Střížkov', 'Ládví', 'Kobylisy', 'Nádraží Holešovice', 'Vltavská', 'Florenc', 'Hlavní nádraží', 'Muzeum', 'I. P. Pavlova', 'Vyšehrad', 'Pražského povstání', 'Pankrác', 'Budějovická', 'Kačerov', 'Roztyly', 'Chodov', 'Opatov', 'Háje']
+};
+const METRO_COL = { A: '#1aa34a', B: '#f5b800', C: '#e2231a' };
+function metroSprite(name) {
+  const cols = Object.keys(METRO).filter(l => METRO[l].includes(name)).map(l => METRO_COL[l]);
+  if (!cols.length) cols.push('#7a5cc8');
+  const S = 48, c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d'), r = 20;
+  cols.forEach((col, i) => { g.fillStyle = col; g.beginPath(); g.moveTo(S / 2, S / 2); g.arc(S / 2, S / 2, r, -Math.PI / 2 + i * 2 * Math.PI / cols.length, -Math.PI / 2 + (i + 1) * 2 * Math.PI / cols.length); g.fill(); });
+  g.strokeStyle = '#fff'; g.lineWidth = 3.5; g.beginPath(); g.arc(S / 2, S / 2, r, 0, 7); g.stroke();
+  g.fillStyle = '#fff'; g.strokeStyle = 'rgba(0,0,0,.35)'; g.lineWidth = 2; g.font = "800 25px 'Baloo 2', system-ui, sans-serif"; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.strokeText('M', S / 2, S / 2 + 2); g.fillText('M', S / 2, S / 2 + 2);
+  return c;
+}
+function stationSprite() {
+  const S = 44, c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d');
+  g.fillStyle = '#253b8a'; g.strokeStyle = '#fff'; g.lineWidth = 3; g.beginPath(); g.roundRect(4, 4, S - 8, S - 8, 9); g.fill(); g.stroke();
+  g.font = '22px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('🚆', S / 2, S / 2 + 1);
+  return c;
 }
 /* Barvy, které se při přepnutí ročního období mění bez nového načtení mapy. */
 function applySeason() {
@@ -442,7 +479,7 @@ function applySeason() {
   set('road-minor-case', 'line-color', P.casing); set('road-major-case', 'line-color', P.casing); set('path', 'line-color', P.path);
   set('hills', 'hillshade-shadow-color', P.hill); set('hills', 'hillshade-accent-color', P.hill);
   set('buildings', 'fill-extrusion-color', ['step', ['coalesce', ['get', 'render_height'], 6], P.wall, 7, P.roof, 13, '#e9b872', 18, '#c9573f', 24, P.block]);
-  for (const l of ['peaks', 'poi', 'place-small', 'place-big']) set(l, 'text-halo-color', P.halo);
+  for (const l of ['peaks', 'poi', 'rail-st', 'metro-st', 'place-small', 'place-big']) set(l, 'text-halo-color', P.halo);
   if (map.hasImage('trees')) map.updateImage('trees', img(treeTile(season === 'winter')));
   $('bSeason').textContent = season === 'winter' ? '❄️' : '☀️';
   if (typeof updatePistes === 'function' && life) updatePistes();
@@ -464,6 +501,8 @@ map.on('styleimagemissing', e => {
   if (c) { map.addImage(id, img(c)); return; }
   if (id === 'trees') { c = treeTile(season === 'winter'); ratio = 3; }
   else if (id === 'digger') c = diggerSprite();
+  else if (id === 'st-train') c = stationSprite();
+  else if (id.startsWith('st-metro-')) c = metroSprite(id.slice(9));
   else if (id === 'train') c = trainSprite();
   else if (id === 'cabin') c = cabinSprite();
   else if (id === 'chair') c = chairSprite();
@@ -916,7 +955,7 @@ function scanWorld() {
       if (c.length < 2 || !(inView(c[0]) || inView(c[c.length - 1]) || inView(c[c.length >> 1]))) continue;
       const k = kind + c[0][0].toFixed(5) + c[0][1].toFixed(5) + c.length; if (seen.has(k)) continue; seen.add(k);
       if (kind === 'road') { let cc = c; if (f.properties.oneway === -1) cc = c.slice().reverse(); life.roads.push({ c: cc, cls: cl, oneway: f.properties.oneway === 1 || f.properties.oneway === -1 }); }
-      else if (kind === 'rail') { if (!f.properties.service) life.rails.push({ c }); }
+      else if (kind === 'rail') { if (!f.properties.service && f.properties.brunnel !== 'tunnel' && f.properties.subclass === 'rail') life.rails.push({ c }); }
       else cables.push({ c, sub: f.properties.subclass || '' });
     }
   }
@@ -1135,7 +1174,7 @@ function tick(t) {
   if (t > life.nextScan) { life.nextScan = t + 2500; scanWorld(); try { announceAhead(); } catch (e) {} }
   const z = map.getZoom(), feats = [];
   if (z >= 13) {
-    const wantCars = Math.min(z >= 15 ? 70 : 90, Math.round(life.weight / 3)), wantTrains = Math.min(4, life.rails.length);
+    const wantCars = Math.min(z >= 15 ? 70 : 90, Math.round(life.weight / 3)), wantTrains = window.__transitLive ? 0 : Math.min(4, life.rails.length);  /* kde jezdí skutečné vlaky PID, vymyšlené nepotřebujeme */
     for (let n = 0; n < 3 && life.cars.length < wantCars && life.roads.length; n++) {
       const r = pickRoad(); if (r.path.len < 25) continue;
       if (r.w <= 0) continue;
@@ -1163,6 +1202,7 @@ function tick(t) {
       feats.push({ type: 'Feature', geometry: { type: 'Point', coordinates: rightOf(q.p, brg, a.off) }, properties: { icon: a.icon, brg } });
     }
     if (life.cars.length > wantCars + 10) life.cars.length = wantCars;
+    if (window.__transitLive) life.trains.length = 0;
     if (life.trains.length < wantTrains && Math.random() < 0.02) spawn(life.trains, life.rails, 250, path => { const rev = Math.random() < 0.5; return { path, d: rev ? path.len : 0, v: 30 * (rev ? -1 : 1), icon: 'train' }; });
     for (const list of [life.trains]) for (let i = list.length - 1; i >= 0; i--) {
       const a = list[i]; a.d += a.v * dt;
