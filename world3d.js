@@ -72,7 +72,7 @@ const layer = {
     if (!W.origin || Math.abs(c.lng - W.origin.lng) > 0.03 || Math.abs(c.lat - W.origin.lat) > 0.02) setOrigin(c);
     /* v noci svítí okna */
     const n = window.__fx ? window.__fx.night : 0;
-    if (n !== W.night) { W.night = n; hemi.intensity = 1.5 - n * 0.5; sun.intensity = 1.5 * (1 - n * 0.8); if (matWall) matWall.emissiveIntensity = n * 1.4; for (const m of GLOW) m.emissiveIntensity = n * 2.5; }
+    if (n !== W.night) { W.night = n; hemi.intensity = 1.5 - n * 0.3; sun.intensity = 1.5 * (1 - n * 0.6); if (matWall) matWall.emissiveIntensity = n * 1.4; for (const m of GLOW) m.emissiveIntensity = n * 2.5; }
     const tf = performance.now(); frameUpdate(); const dtf = performance.now() - tf; W.tFrame = (W.tFrame || 0) * 0.95 + dtf * 0.05; (W.tLog = W.tLog || []).push(Math.round(dtf)); if (W.tLog.length > 600) W.tLog.shift();
     const m = new THREE.Matrix4().fromArray(args.defaultProjectionData.mainMatrix);
     const o = new THREE.Matrix4().makeTranslation(W.ox, W.oy, 0).scale(new THREE.Vector3(W.s, -W.s, W.s));   // sever nahoru

@@ -14,7 +14,7 @@
   const chip = document.createElement('div'); chip.id = 'wxchip';
   const css = document.createElement('style');
   css.textContent = `
-    #nightfx { position:absolute; inset:0; pointer-events:none; background:#1b2a6b; mix-blend-mode:multiply; opacity:0; transition:opacity 2s; z-index:1; }
+    #nightfx { position:absolute; inset:0; pointer-events:none; background:#3a52a8; mix-blend-mode:multiply; opacity:0; transition:opacity 2s; z-index:1; }
     #wxfx { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; z-index:1; }
     #wxchip { position:absolute; left:12px; top:calc(84px + env(safe-area-inset-top)); z-index:3; background:rgba(29,36,51,.82); color:#fff; border-radius:16px; padding:3px 11px;
       font:600 15px 'Baloo 2', system-ui, sans-serif; display:none; cursor:pointer; box-shadow:0 2px 6px rgba(0,0,0,.25); }`;
@@ -44,7 +44,7 @@
   function applyLight() {
     const n = nightLevel(); fx.night = n;
     const cloudy = fx.wx ? fx.wx.cloud : 0;
-    night.style.opacity = Math.min(0.75, n * 0.62 + cloudy * (fx.wx && (fx.wx.rain || fx.wx.snow) ? 0.25 : 0.12)).toFixed(3);
+    night.style.opacity = Math.min(0.45, n * 0.36 + cloudy * (fx.wx && (fx.wx.rain || fx.wx.snow) ? 0.12 : 0.06)).toFixed(3);   /* noc jen naznačit, mapa musí zůstat čitelná */
     try {
       if (map.setSky) map.setSky({
         'sky-color': mix(mix('#7cc4ee', '#9aa6b5', cloudy), '#0e1838', n), 'horizon-color': mix(mix('#e8f4fb', '#c9cfd6', cloudy), '#33406e', n),
