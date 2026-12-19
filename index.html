@@ -129,6 +129,8 @@
   <div class="seg" id="vfun"><button class="btn" data-f="2">Často</button><button class="btn" data-f="1">Občas</button><button class="btn" data-f="0">Vypnuto</button></div>
   <h3>Hlas</h3>
   <div class="seg" id="vmute"><button class="btn" data-m="0">🔊 Mluvit</button><button class="btn" data-m="1">🔇 Jen bublinky</button></div>
+  <div class="row" style="margin-top:10px"><button class="btn alt" id="vTest">🔈 Vyzkoušet zvuk</button></div>
+  <p class="help" id="vdiag"></p>
   <div class="row" style="display:flex;justify-content:flex-end;margin-top:14px"><button class="btn" id="vOk">Hotovo</button></div>
 </div></div>
 <div id="settings"><div class="box">
@@ -788,25 +790,70 @@ const FUN = {
 let charId = store.get('char', 'nav'); if (!CHARS.some(c => c.id === charId)) charId = 'nav';
 let funLevel = +store.get('fun', '1'), muted = store.get('mute', '0') === '1';
 const ch = () => CHARS.find(c => c.id === charId);
-let csVoice = null;
-function loadVoices() { try { const v = speechSynthesis.getVoices(); csVoice = v.find(x => /^cs/i.test(x.lang)) || null; } catch (e) {} }
-if ('speechSynthesis' in window) { loadVoices(); speechSynthesis.onvoiceschanged = loadVoices; }
+let csVoice = null, voiceCount = 0;
+function loadVoices() { try { const v = speechSynthesis.getVoices(); voiceCount = v.length; csVoice = v.find(x => /^cs/i.test(x.lang) && x.localService) || v.find(x => /^cs/i.test(x.lang)) || null; } catch (e) {} }
+if ('speechSynthesis' in window) { loadVoices(); speechSynthesis.onvoiceschanged = loadVoices; setTimeout(loadVoices, 1500); }
 let bubbleT;
 function bubble(t) { const b = $('bubble'); b.querySelector('.face').textContent = ch().face; b.querySelector('.txt').textContent = t; b.classList.add('on'); clearTimeout(bubbleT); bubbleT = setTimeout(() => b.classList.remove('on'), Math.max(3500, t.length * 80)); }
 let lastSpeak = 0;
+/* ---- řeč: prohlížeče mají s předčítáním známé potíže, tak je obcházíme ----
+   • telefon hlas zablokuje, dokud se uživatel stránky nedotkne → při prvním dotyku hlas „odemkneme“
+   • Chrome se umí zaseknout, že pořád mluví (speaking = true navždy) → hlídač to po čase uvolní
+   • mluvit hned po cancel() Chrome občas zahodí → krátká pauza
+   • dlouhé věty Chrome po ~15 s uspí → průběžně resume() */
+const SP = { cur: null, t0: 0, unlocked: false, blocked: false, last: null, err: '' };
+const hasTTS = 'speechSynthesis' in window;
+function ttsBusy() { return SP.cur && performance.now() - SP.t0 < 4000 + SP.cur.text.length * 120; }
+function speakNow(t) {
+  const s = speechSynthesis, c = ch();
+  const go = () => {
+    const u = new SpeechSynthesisUtterance(t); u.lang = 'cs-CZ'; if (csVoice) u.voice = csVoice;
+    u.pitch = c.pitch; u.rate = c.rate; u.volume = 1;
+    u.onend = () => { if (SP.cur === u) SP.cur = null; };
+    u.onerror = e => {
+      if (SP.cur === u) SP.cur = null; SP.err = e.error || '';
+      if (e.error === 'not-allowed') { SP.blocked = true; SP.last = t; toast('🔇 Prohlížeč zatím nedovolil mluvit. Ťukni kamkoli na mapu a hlas se zapne.', 5000); }
+    };
+    SP.cur = u; SP.t0 = performance.now();                   // držíme odkaz, jinak ho prohlížeč může zahodit
+    try { s.speak(u); s.resume(); } catch (e) {}
+  };
+  if (s.speaking || s.pending) { try { s.cancel(); } catch (e) {} setTimeout(go, 120); } else go();
+}
+function unlockTTS() {
+  if (!hasTTS || SP.unlocked) return;
+  SP.unlocked = true;
+  try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; u.lang = 'cs-CZ'; speechSynthesis.speak(u); } catch (e) {}
+  if (SP.blocked && SP.last && !muted) { SP.blocked = false; const t = SP.last; SP.last = null; setTimeout(() => speakNow(t), 300); }
+}
+for (const ev of ['pointerdown', 'keydown', 'touchend']) addEventListener(ev, () => { if (SP.blocked) SP.unlocked = false; unlockTTS(); }, { capture: true, passive: true });
+if (hasTTS) setInterval(() => {
+  const s = speechSynthesis;
+  if (s.speaking && !s.paused) try { s.resume(); } catch (e) {}
+  if ((s.speaking || s.pending) && !ttsBusy()) try { s.cancel(); } catch (e) {}   // zaseknuté – uvolnit
+}, 4000);
 /* prio: 2 = pokyn navigace (přeruší vše), 1 = hláška (jen když je ticho) */
 function say(t, prio = 2, show = prio === 1) {
-  if (prio === 1 && 'speechSynthesis' in window && speechSynthesis.speaking) return false;
+  if (prio === 1 && hasTTS && ttsBusy()) return false;
   if (show) bubble(t);
   lastSpeak = performance.now();
-  if (muted) return true;
-  try {
-    if (!('speechSynthesis' in window)) return true;
-    const c = ch(), u = new SpeechSynthesisUtterance(t); u.lang = 'cs-CZ'; if (csVoice) u.voice = csVoice;
-    u.pitch = c.pitch; u.rate = c.rate;
-    if (prio === 2) speechSynthesis.cancel(); speechSynthesis.speak(u);
-  } catch (e) {}
+  if (muted || !hasTTS) return true;
+  try { speakNow(t); } catch (e) {}
   return true;
+}
+/* tlačítko „Vyzkoušet zvuk“ v okně hlasů – i s radou, když něco chybí */
+function testVoice() {
+  const out = $('vdiag');
+  if (!hasTTS) { out.innerHTML = '⚠️ Tento prohlížeč neumí předčítat. Zkus Chrome, Safari nebo Edge.'; return; }
+  loadVoices(); SP.unlocked = true; SP.blocked = false;
+  if (muted) { muted = false; store.set('mute', '0'); openVoices(); }
+  speakNow('Ahoj! Tohle je zkouška zvuku. Slyšíte mě?');
+  const msg = [];
+  if (csVoice) msg.push(`✅ Český hlas: ${esc(csVoice.name)}`);
+  else if (voiceCount) msg.push('⚠️ V zařízení chybí český hlas, takže to může mluvit s cizím přízvukem, nebo vůbec. <b>Android:</b> Nastavení → Systém → Jazyky → Převod textu na řeč → Hlasová data → čeština. <b>iPhone:</b> Nastavení → Zpřístupnění → Předčítání → Hlasy → Čeština.');
+  else msg.push('⏳ Prohlížeč ještě nenačetl hlasy. Zkus to za chvilku znovu.');
+  msg.push('Pokud nic neslyšíš: zkontroluj hlasitost <b>médií</b> a že telefon nemá ztišený režim.');
+  out.innerHTML = msg.join('<br>');
+  setTimeout(() => { if (SP.err && SP.err !== 'interrupted' && SP.err !== 'canceled') out.innerHTML += `<br>❌ Chyba prohlížeče: ${esc(SP.err)}`; }, 2500);
 }
 const fill = (tpl, o) => tpl.replace('{t}', o.t || '').replace('{n}', o.n || '');
 function charLine(kind, o = {}) { if (kind === 'turn' && Math.random() < 0.5) return o.t; return fill(pick(ch()[kind]), o); }
@@ -827,9 +874,10 @@ function openVoices() {
 $('bVoice').textContent = ch().face;
 $('bVoice').onclick = openVoices;
 $('vOk').onclick = () => $('voices').style.display = 'none';
+$('vTest').onclick = testVoice;
 $('voices').onclick = e => { if (e.target.id === 'voices') $('voices').style.display = 'none'; };
 for (const b of $('vfun').children) b.onclick = () => { funLevel = +b.dataset.f; store.set('fun', funLevel); openVoices(); };
-for (const b of $('vmute').children) b.onclick = () => { muted = b.dataset.m === '1'; store.set('mute', muted ? '1' : '0'); if (muted) try { speechSynthesis.cancel(); } catch (e) {} openVoices(); };
+for (const b of $('vmute').children) b.onclick = () => { muted = b.dataset.m === '1'; store.set('mute', muted ? '1' : '0'); if (muted) try { speechSynthesis.cancel(); SP.cur = null; } catch (e) {} openVoices(); };
 
 /* Co je kolem autíčka? Rozhlíží se po vykreslené mapě kolem jeho polohy. */
 const funState = { next: 0, used: {}, seen: new Set() };
